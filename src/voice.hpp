@@ -11,7 +11,7 @@
 
 enum class VoiceCmd {
     None, Home, Games, Store, Settings, Back, Again,
-    PlayBalloon, PlayDodge, PlayBowling, PlayKeeper, Fullscreen, Calibrate,
+    PlayBalloon, PlayDodge, PlayBowling, PlayTableTennis, Fullscreen, Calibrate,
 };
 
 struct VoiceEvent { VoiceCmd cmd = VoiceCmd::None; std::string heard; };

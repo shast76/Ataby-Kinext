@@ -9,6 +9,7 @@
 #include "games.hpp"
 #include "avatar3d.hpp"
 #include <array>
+#include <cstring>
 
 class BowlingGame : public Game {
 public:
@@ -19,11 +20,15 @@ public:
         for (auto& f : frameRolls_) f[0] = f[1] = f[2] = 0;
         for (int& n : rollCount_) n = 0;
         msgTime_ = 0; hist_.clear(); chooseTime_[0] = chooseTime_[1] = 0;
+        cur_ = 0; overAll_ = false;
+        cards_[0] = cards_[1] = Card{};
         rack(true); setState(hand_ < 0 ? State::ChooseHand : State::Pickup);
-        camPos_ = { 0, 1.75f, -4.3f }; camTarget_ = { 0, 0.7f, 7.f };
+        camPos_ = { 0, 2.25f, -4.4f }; camTarget_ = { 0, 0.35f, 8.f };
     }
     int score() const override { return totalScore(); }
-    bool finished() const override { return over_; }
+    bool finished() const override { return players_ == 2 ? overAll_ : over_; }
+    bool supportsTwoPlayers() const override { return true; }
+    void setPlayers(int n) override { players_ = n == 2 ? 2 : 1; }
 
     // Klavye ve test: topu al / at
     void grab(int hand) { if (state_ == State::Pickup) { holdHand_ = hand; setState(State::Hold); hist_.clear(); } }
@@ -38,7 +43,16 @@ public:
         setState(State::Rolling);
     }
 
+    // Iki kisilik: sirasi gelen oyuncunun iskeleti oyunu yonetir (sirayla atis, her karede el degisir)
     GameAction frame(GameContext& c) override {
+        if (players_ == 2 && c.body2) {
+            const Skeleton& active = cur_ == 0 ? c.body : *c.body2;
+            GameContext cc{ c.fonts, c.ui, c.accent, c.avatar, c.dt, active, c.time, c.hand, c.body2, 2 };
+            return frameImpl(cc);
+        }
+        return frameImpl(c);
+    }
+    GameAction frameImpl(GameContext& c) {
         const float dt = c.dt;
         stateTime_ += dt;
         msgTime_ = (std::max)(0.f, msgTime_ - dt);
@@ -50,7 +64,8 @@ public:
 
         // --- oyuncunun yeri (nisan): kalcanin yatay konumu ---
         if (present && (state_ == State::Pickup || state_ == State::Hold || state_ == State::ChooseHand)) {
-            float target = std::clamp(-(c.body[HipCenter].x - 0.5f) * 2.2f, -0.42f, 0.42f);
+            const float mid = players_ == 2 ? (cur_ == 0 ? 0.33f : 0.67f) : 0.5f;   // iki kisilik: herkes kendi yarisinda
+            float target = std::clamp(-(c.body[HipCenter].x - mid) * 2.2f, -0.42f, 0.42f);
             playerX_ += (target - playerX_) * (std::min)(1.f, dt * 6.f);
         }
         Vector3 root = { playerX_, 0, -1.1f };
@@ -88,10 +103,12 @@ public:
 
         r3d::beginScene(cam);
         drawAlley(c.accent, c.time);
-        for (const auto& p : pins_) if (!p.gone) drawPin(p);
-        if (state_ == State::Hold) r3d::ball(handPos(body), BALL_R, ballColor(c.accent), 1.f);
+        for (size_t i = 0; i < pins_.size(); ++i) if (!pins_[i].gone) drawPin(pins_[i], static_cast<int>(i));
+        if (state_ == State::Hold) drawBallAt(handPos(body), MatrixMultiply(MatrixRotateX(0.5f), MatrixRotateY(PI)), c.accent);
         if (state_ == State::Rolling || state_ == State::Settle) drawBall(c.accent);
-        drawAvatar3D(body, c.avatar, c.accent, camPos_);
+        if (players_ == 2 && cur_ == 1) {   // 2. oyuncu farkli bir karakterle
+            if (!drawCharacter3D(body, secondLook(), c.time)) drawAvatar3D(body, (c.avatar + 1) % AVATAR_COUNT, { 40, 150, 210, 255 }, camPos_);
+        } else drawAvatar3D(body, c.avatar, c.accent, camPos_);
         // golgeler (opak cizimlerden sonra)
         drawAvatarShadow(body);
         for (const auto& p : pins_) if (!p.gone) r3d::shadow({ p.x, 0, p.z }, 0.09f, 0.25f);
@@ -114,6 +131,14 @@ public:
         if (msgTime_ > 0) {
             float a = (std::min)(1.f, msgTime_ * 3.f), pop = 1.f + (std::max)(0.f, msgTime_ - 1.25f) * 1.5f;
             textCenterShadow(c.fonts.bold, msg_, VW / 2.f, VH * 0.36f, 96 * pop, ColorAlpha(msgColor_, a));
+        }
+        if (players_ == 2) {
+            if (overAll_) {
+                int a = cardTotal(0), b = cardTotal(1);
+                std::string t = a == b ? T("Berabere!", "It's a tie!") : a > b ? T("1. Oyuncu kazandı!", "Player 1 wins!") : T("2. Oyuncu kazandı!", "Player 2 wins!");
+                return resultScreen(c, t + "  " + std::to_string(a) + " - " + std::to_string(b), (std::max)(a, b), best_ ? *best_ : (std::max)(a, b));
+            }
+            return GameAction::None;
         }
         if (over_) return resultScreen(c, T("Oyun bitti!", "Game over!"), totalScore(), best_ ? *best_ : totalScore());
         return GameAction::None;
@@ -169,14 +194,14 @@ private:
         if (b[wr].state == TrackState::NotTracked) return;
         float y = (b[wr].y - b[sh].y) / t, x = (b[wr].x - b[sh].x) * ASPECT / t;
         hist_.push_back({ c.time, y, x });
-        while (!hist_.empty() && c.time - hist_.front().t > 1.0f) hist_.erase(hist_.begin());
-        if (y > 0.6f) return;   // el henuz one/yukari gelmedi
+        while (!hist_.empty() && c.time - hist_.front().t > 1.5f) hist_.erase(hist_.begin());
+        if (y > 0.5f) return;   // el henuz one/yukari gelmedi
         for (auto it = hist_.rbegin(); it != hist_.rend(); ++it) {
-            if (it->y < 0.9f) continue;   // savurmanin en alt noktasi (kalca alti)
+            if (it->y < 0.7f) continue;   // savurmanin alt noktasi (bel civari yeterli)
             float dtv = (std::max)(c.time - it->t, 0.05f);
             float up = (it->y - y) / dtv;
-            if (up < 1.3f) break;   // yavas kaldirma: atis degil
-            float speed = 5.8f + 4.5f * std::clamp((up - 1.3f) / 5.f, 0.f, 1.f);
+            if (up < 0.7f) break;   // yavas kaldirma: atis degil
+            float speed = 6.2f + 4.1f * std::clamp((up - 0.7f) / 4.f, 0.f, 1.f);
             // el ekranda saga kaydiysa dunyada -x: top o yone acilanir (en fazla ~4 derece)
             float angle = std::clamp(-(x - it->x) * 0.05f, -0.07f, 0.07f);
             float hook = std::clamp(-(x - it->x) * 0.6f, -0.6f, 0.6f);
@@ -334,6 +359,28 @@ private:
         setState(State::Result);
     }
     void nextRoll() {
+        if (frameDone_ && players_ == 2) {   // kare bitti: sira digerine gecer
+            rollCount_[frame_] = rollInFrame_ + 1;
+            ++frame_; rollInFrame_ = 0;
+            if (frame_ >= FRAMES) { over_ = true; frame_ = FRAMES - 1; }
+            saveCard(cur_);
+            int other = cur_ ^ 1;
+            if (!cards_[other].over) {
+                cur_ = other; loadCard(cur_);
+                if (handFromSettings_ == false) hand_ = -1;   // otomatik el: her oyuncu kendi elini secer
+                say(cur_ == 0 ? T("Sıra: 1. Oyuncu", "Player 1's turn") : T("Sıra: 2. Oyuncu", "Player 2's turn"), cur_ == 0 ? Color{ 255, 215, 80, 255 } : Color{ 120, 200, 255, 255 });
+            } else if (over_) {
+                overAll_ = true;
+                int top = (std::max)(cardTotal(0), cardTotal(1));
+                if (best_ && top > *best_) *best_ = top;
+                setState(State::Result);
+                return;
+            }
+            rack(true);
+            for (auto& p : pins_) p.counted = false;
+            setState(hand_ < 0 ? State::ChooseHand : State::Pickup);
+            return;
+        }
         if (frameDone_) {
             rollCount_[frame_] = rollInFrame_ + 1;
             ++frame_; rollInFrame_ = 0;
@@ -394,8 +441,10 @@ private:
             tgt = { 0, 0.25f, z + 5.f };
         } else {
             float hx = body.valid ? body[HipCenter].x : playerX_;
-            pos = { hx * 0.6f, 1.75f, -4.3f };
-            tgt = { hx * 0.25f, 0.7f, 7.f };
+            // omuz ustu kamera: topu tutan elin karsi tarafindan, oyuncu seridi kapatmasin
+            float side = hand_ == 0 ? 0.75f : -0.75f;
+            pos = { hx * 0.6f + side, 2.35f, -4.6f };
+            tgt = { hx * 0.25f - side * 0.15f, 0.3f, 8.f };
         }
         float k = (std::min)(1.f, dt * (state_ == State::Rolling ? 5.f : 2.5f));
         camPos_ = Vector3Lerp(camPos_, pos, k);
@@ -405,26 +454,57 @@ private:
     // --- cizim ---
     static Color ballColor(Color a) { return { static_cast<unsigned char>(a.r * 0.75f), static_cast<unsigned char>(a.g * 0.75f), static_cast<unsigned char>(a.b * 0.75f), 255 }; }
 
-    void drawBall(Color accent) {
-        Matrix rot = MatrixMultiply(MatrixRotateX(ball_.spin), MatrixRotateY(std::atan2(ball_.v.x, ball_.v.z)));
-        r3d::draw(r3d::sphere(), r3d::trs(ball_.p, { BALL_R, BALL_R, BALL_R }, rot), ballColor(accent), 1.f);
+    // Top: hazir model (yumusatilmis, delikli) varsa o, yoksa kure + delikler
+    static void drawBallAt(Vector3 p, Matrix rot, Color accent) {
+        const Color dark = { 18, 18, 24, 255 };
+        if (r3d::hasModel("bowling_ball")) {
+            r3d::draw(r3d::model("bowling_ball"), r3d::trs(p, { BALL_R, BALL_R, BALL_R }, rot), ballColor(accent), 1.f, dark);
+            return;
+        }
+        r3d::draw(r3d::sphere(), r3d::trs(p, { BALL_R, BALL_R, BALL_R }, rot), ballColor(accent), 1.f);
         for (int i = 0; i < 3; ++i) {   // parmak delikleri donerken gorunur
             Vector3 o = Vector3Transform({ (i - 1) * 0.3f, 0.75f, 0.55f + (i == 1 ? 0.12f : 0.f) }, rot);
-            r3d::ballLo(Vector3Add(ball_.p, Vector3Scale(Vector3Normalize(o), BALL_R * 0.97f)), BALL_R * 0.13f, { 15, 15, 20, 255 });
+            r3d::ballLo(Vector3Add(p, Vector3Scale(Vector3Normalize(o), BALL_R * 0.97f)), BALL_R * 0.13f, dark);
         }
+    }
+    void drawBall(Color accent) {
+        Matrix rot = MatrixMultiply(MatrixRotateX(ball_.spin), MatrixRotateY(std::atan2(ball_.v.x, ball_.v.z)));
+        drawBallAt(ball_.p, rot, accent);
     }
 
     static const r3d::Mesh3& pinMesh() {
+        if (r3d::hasModel("bowling_pin")) return r3d::model("bowling_pin");
         static r3d::Mesh3 m = r3d::makeLathe({ { 0.0f, 0.f }, { 0.026f, 0.f }, { 0.04f, 0.02f }, { 0.055f, 0.07f }, { 0.0605f, 0.115f },
             { 0.057f, 0.15f }, { 0.046f, 0.19f }, { 0.031f, 0.23f }, { 0.023f, 0.26f }, { 0.024f, 0.28f }, { 0.031f, 0.315f },
             { 0.032f, 0.34f }, { 0.026f, 0.365f }, { 0.012f, 0.379f }, { 0.f, 0.381f } }, 18,
             [](float y) { return (y > 0.223f && y < 0.243f) || (y > 0.25f && y < 0.262f); });
         return m;
     }
-    void drawPin(const Pin& p) const {
+    // Lobutlar: duran lobutun isigi onbellekten gelir (30 lobut x 4.700 kose her karede hesaplanmasin)
+    void drawPin(const Pin& p, int slot = -1) const {
         Matrix rot = MatrixIdentity();
         if (p.tilt > 0.001f) rot = MatrixRotate(Vector3Normalize({ p.dir.y, 0, -p.dir.x }), p.tilt);
-        r3d::draw(pinMesh(), r3d::trs({ p.x, 0, p.z }, { 1, 1, 1 }, rot), { 248, 248, 246, 255 }, 0.8f, { 210, 30, 40, 255 });
+        Matrix M = r3d::trs({ p.x, 0, p.z }, { 1, 1, 1 }, rot);
+        static r3d::Baked cache[32];
+        if (slot >= 0 && slot < 32 && p.tilt <= 0.001f) r3d::drawStatic(pinMesh(), M, { 248, 248, 246, 255 }, 0.8f, cache[slot], { 210, 30, 40, 255 });
+        else r3d::draw(pinMesh(), M, { 248, 248, 246, 255 }, 0.8f, { 210, 30, 40, 255 });
+    }
+
+    // Pistlerin iki yaninda oturma alani ve bufe (Kenney Furniture Kit, CC0)
+    static void drawLounge() {
+        struct Item { const char* name; float x, z, yaw; };
+        static const Item items[] = {
+            { "loungeSofa", -4.6f, 3.0f, PI / 2 }, { "tableCoffee", -3.75f, 3.0f, PI / 2 }, { "loungeChair", -3.6f, 1.4f, PI },
+            { "loungeChair", -3.6f, 4.6f, 0 }, { "pottedPlant", -4.9f, 0.8f, 0 }, { "lampRoundFloor", -4.9f, 5.2f, 0 },
+            { "televisionModern", -5.8f, 3.0f, PI / 2 }, { "speaker", -4.8f, 8.f, 0 }, { "pottedPlant", -4.4f, 10.f, 0 },
+            { "kitchenBar", 4.9f, 2.0f, -PI / 2 }, { "kitchenBar", 4.9f, 2.9f, -PI / 2 }, { "kitchenBar", 4.9f, 3.8f, -PI / 2 },
+            { "kitchenBarEnd", 4.9f, 4.35f, -PI / 2 }, { "stoolBar", 4.1f, 2.0f, PI / 2 }, { "stoolBar", 4.1f, 2.9f, PI / 2 },
+            { "stoolBar", 4.1f, 3.8f, PI / 2 }, { "trashcan", 4.6f, 0.9f, 0 }, { "pottedPlant", 4.7f, 5.4f, 0 },
+            { "speaker", 4.8f, 8.f, 0 }, { "lampRoundFloor", 4.6f, 10.f, 0 },
+        };
+        static r3d::Baked cache[sizeof(items) / sizeof(items[0])];
+        for (size_t i = 0; i < sizeof(items) / sizeof(items[0]); ++i)
+            r3d::drawStatic(r3d::model(items[i].name), r3d::trs({ items[i].x, -0.08f, items[i].z }, { 1, 1, 1 }, MatrixRotateY(items[i].yaw)), WHITE, 0.3f, cache[i]);
     }
 
     void drawAlley(Color accent, float time) {
@@ -444,7 +524,7 @@ private:
             }
             if (lane != 0)
                 for (int row = 0; row < 4; ++row)
-                    for (int i = 0; i <= row; ++i) drawPin(Pin{ ox + (i - row / 2.f) * 0.305f, HEAD_Z + row * 0.264f });
+                    for (int i = 0; i <= row; ++i) drawPin(Pin{ ox + (i - row / 2.f) * 0.305f, HEAD_Z + row * 0.264f }, 10 + (lane > 0 ? 10 : 0) + row * (row + 1) / 2 + i);
         }
         // atis cizgisi, nisan oklari ve noktalari
         r3d::flatQuad({ -LANE_HW, 0.002f, -0.02f }, { LANE_HW, 0.002f, -0.02f }, { LANE_HW, 0.002f, 0.02f }, { -LANE_HW, 0.002f, 0.02f }, { 30, 30, 40, 255 });
@@ -463,19 +543,35 @@ private:
         r3d::cube({ 0, 0.6f, PIT_Z + 0.6f }, { 8.f, 1.4f, 0.2f }, { 22, 18, 32, 255 });
         r3d::cube({ 0, 1.15f, HEAD_Z - 0.6f }, { 8.f, 0.5f, 0.3f }, { 34, 28, 48, 255 }, 0, 0.4f);
         r3d::rod({ -4.f, 0.88f, HEAD_Z - 0.76f }, { 4.f, 0.88f, HEAD_Z - 0.76f }, 0.025f, accent);
+        drawLounge();
         // top makinesi (ekranin sag tarafinda) ve uzerinde bekleyen top
         r3d::cube({ machineX(), 0.38f, -1.5f }, { 0.42f, 0.76f, 0.9f }, { 52, 48, 70, 255 }, 0, 0.6f);
         r3d::cube({ machineX(), 0.78f, -1.5f }, { 0.36f, 0.06f, 0.8f }, accent, 0, 0.8f);
-        if (state_ == State::Pickup || state_ == State::ChooseHand) r3d::ball({ machineX(), 0.81f + BALL_R, -1.5f }, BALL_R, ballColor(accent), 1.f);
+        if (state_ == State::Pickup || state_ == State::ChooseHand) drawBallAt({ machineX(), 0.81f + BALL_R, -1.5f }, MatrixMultiply(MatrixRotateX(0.5f), MatrixRotateY(PI)), accent);
     }
 
     void drawScoreboard(GameContext& c) {
-        const float bw = 92, bh = 70, x0 = VW / 2.f - (FRAMES * bw) / 2.f - 60.f, y = 14;
+        if (players_ != 2) { drawScoreRow(c, 14, ""); return; }
+        // iki satir: her oyuncunun karti sirayla yuklenip cizilir
+        saveCard(cur_);
+        for (int p = 0; p < 2; ++p) {
+            loadCard(p);
+            bool active = p == cur_ && !overAll_;
+            drawScoreRow(c, 10 + p * 90.f, p == 0 ? "1" : "2", active);
+        }
+        loadCard(cur_);
+    }
+    void drawScoreRow(GameContext& c, float y, const std::string& label, bool active = true) {
+        const float bw = 92, bh = 70, x0 = VW / 2.f - (FRAMES * bw) / 2.f - 60.f;
+        if (!label.empty()) {
+            DrawRectangleRounded({ x0 - 70, y - 8, 52, bh + 16 }, 0.3f, 8, active ? ColorAlpha(label == "1" ? c.accent : Color{ 40, 150, 210, 255 }, 0.95f) : Color{ 0, 0, 0, 160 });
+            textCenter(c.fonts.bold, label, x0 - 44, y + 12, 40, WHITE);
+        }
         DrawRectangleRounded({ x0 - 12, y - 8, FRAMES * bw + 160.f, bh + 16 }, 0.2f, 8, { 0, 0, 0, 160 });
         int running = 0;
         for (int f = 0; f < FRAMES; ++f) {
             Rectangle r = { x0 + f * bw, y, bw - 6, bh };
-            bool cur = f == frame_ && !over_;
+            bool cur = f == frame_ && !over_ && active;
             DrawRectangleRec(r, cur ? ColorAlpha(c.accent, 0.9f) : Color{ 40, 40, 52, 230 });
             text(c.fonts.regular, std::to_string(f + 1), r.x + 5, r.y + 2, 14, { 200, 200, 210, 255 });
             int idx = rollsBefore(f), n = rollsIn(f);
@@ -499,6 +595,33 @@ private:
         }
         text(c.fonts.light, std::to_string(totalScore()), x0 + FRAMES * bw + 16, y + 6, 54, WHITE);
     }
+
+    // --- iki kisilik: oyuncu basina skor karti ---
+    struct Card { std::vector<int> rolls; int frameRolls[FRAMES][3] = {}; int rollCount[FRAMES] = {}; int frame = 0, rollInFrame = 0; bool over = false; };
+    void saveCard(int p) {
+        Card& k = cards_[p];
+        k.rolls = rolls_; std::memcpy(k.frameRolls, frameRolls_, sizeof(frameRolls_)); std::memcpy(k.rollCount, rollCount_, sizeof(rollCount_));
+        k.frame = frame_; k.rollInFrame = rollInFrame_; k.over = over_;
+    }
+    void loadCard(int p) {
+        const Card& k = cards_[p];
+        rolls_ = k.rolls; std::memcpy(frameRolls_, k.frameRolls, sizeof(frameRolls_)); std::memcpy(rollCount_, k.rollCount, sizeof(rollCount_));
+        frame_ = k.frame; rollInFrame_ = k.rollInFrame; over_ = k.over;
+    }
+    int cardTotal(int p) {
+        saveCard(cur_);
+        loadCard(p); int t = totalScore();
+        loadCard(cur_);
+        return t;
+    }
+    static CharLook secondLook() {
+        CharLook l = playerCharLook();
+        l.character = (l.character + 3) % static_cast<int>(CharacterModels::list().size());
+        return l;
+    }
+    Card cards_[2];
+    int players_ = 1, cur_ = 0;
+    bool overAll_ = false;
 
     int* best_;
     std::array<Pin, 10> pins_{};

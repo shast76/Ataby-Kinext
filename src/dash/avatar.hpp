@@ -8,6 +8,8 @@
 // 0-2: hazir maskotlar, 3 ve sonrasi: kullanicinin kendi karakterleri (characters klasoru)
 enum AvatarId { AVATAR_ROBO, AVATAR_POFI, AVATAR_ASTRO, AVATAR_COUNT };
 inline int avatarCount() { return AVATAR_COUNT + CharacterLibrary::get().count(); }
+constexpr int AVATAR_HUMAN = 1000;   // oyuncunun kendi tasarladigi insan avatari
+inline void drawHuman2D(const Skeleton& s, float alpha);   // avatar3d.hpp icinde (3D onizleme dokusu)
 inline const CustomCharacter* customAvatar(int id) {
     int i = id - AVATAR_COUNT;
     const auto& l = CharacterLibrary::get().list();
@@ -15,11 +17,13 @@ inline const CustomCharacter* customAvatar(int id) {
 }
 
 inline std::string avatarName(int id) {
+    if (id == AVATAR_HUMAN) return T("Avatarım", "My avatar");
     if (const CustomCharacter* c = customAvatar(id)) return c->name;
     static const char* names[] = { "Robo", "Pofi", "Astro" };
     return names[std::clamp(id, 0, AVATAR_COUNT - 1)];
 }
 inline std::string avatarDesc(int id) {
+    if (id == AVATAR_HUMAN) return T("Kendi tasarımın", "Designed by you");
     if (const CustomCharacter* c = customAvatar(id)) return c->desc.empty() ? std::string(T("Senin karakterin", "Your own character")) : c->desc;
     switch (std::clamp(id, 0, AVATAR_COUNT - 1)) {
     case AVATAR_POFI:  return T("Turuncu tüylü dostun", "Your fluffy orange friend");
@@ -126,6 +130,7 @@ inline void drawCustomAvatar(const Skeleton& s, const CustomCharacter& ch, float
 
 inline void drawAvatar(const Skeleton& s, int id, Color accent, float alpha = 1.f) {
     if (!s.valid) return;
+    if (id == AVATAR_HUMAN) { drawHuman2D(s, alpha); return; }
     if (const CustomCharacter* ch = customAvatar(id)) { drawCustomAvatar(s, *ch, alpha); return; }
     id = std::clamp(id, 0, AVATAR_COUNT - 1);
     const float t = (std::max)(s.torso(), 8.f);

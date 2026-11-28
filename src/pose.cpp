@@ -152,3 +152,85 @@ void PoseEstimator::updateCrop(const Keypoints& kp, int imgW, int imgH) {
     crop_ = cv::Rect2f(cx - half, cy - half, half * 2, half * 2);
     hasCrop_ = true;
 }
+
+// ---------------- Cok kisilik model ----------------
+MultiPoseEstimator::MultiPoseEstimator(const std::filesystem::path& modelPath, bool useGpu) {
+    Ort::SessionOptions opts;
+    opts.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+#ifdef USE_DIRECTML
+    if (useGpu) {
+        try {
+            opts.DisableMemPattern();
+            opts.SetExecutionMode(ExecutionMode::ORT_SEQUENTIAL);
+            Ort::ThrowOnError(OrtSessionOptionsAppendExecutionProvider_DML(opts, 0));
+            backend_ = "DirectML (GPU)";
+        } catch (const std::exception& e) {
+            std::cerr << "DirectML acilamadi (cok kisilik), CPU kullaniliyor: " << e.what() << "\n";
+        }
+    }
+#else
+    (void)useGpu;
+#endif
+    session_ = Ort::Session(env_, modelPath.native().c_str(), opts);
+    Ort::AllocatorWithDefaultOptions alloc;
+    inputName_ = session_.GetInputNameAllocated(0, alloc).get();
+    outputName_ = session_.GetOutputNameAllocated(0, alloc).get();
+    inputType_ = session_.GetInputTypeInfo(0).GetTensorTypeAndShapeInfo().GetElementType();
+}
+
+bool MultiPoseEstimator::estimate(const cv::Mat& bgr, std::vector<PersonPose>& out) {
+    out.clear();
+    if (bgr.empty()) return false;
+    // Giris: yukseklik 256, genislik en-boy oranina gore 32'nin kati (16:9 kamerada 448)
+    const int H = 256;
+    int W = static_cast<int>(std::lround(H * static_cast<double>(bgr.cols) / bgr.rows / 32.0)) * 32;
+    W = std::clamp(W, 192, 512);
+    cv::Mat rgb, resized;
+    cv::cvtColor(bgr, rgb, cv::COLOR_BGR2RGB);
+    cv::resize(rgb, resized, cv::Size(W, H), 0, 0, cv::INTER_AREA);
+
+    const size_t n = static_cast<size_t>(W) * H * 3;
+    std::array<int64_t, 4> shape{ 1, H, W, 3 };
+    auto mem = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
+    Ort::Value input{ nullptr };
+    switch (inputType_) {
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT32:
+        bufI_.resize(n);
+        for (size_t i = 0; i < n; ++i) bufI_[i] = resized.data[i];
+        input = Ort::Value::CreateTensor<int32_t>(mem, bufI_.data(), n, shape.data(), 4);
+        break;
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT8:
+        bufU8_.assign(resized.data, resized.data + n);
+        input = Ort::Value::CreateTensor<uint8_t>(mem, bufU8_.data(), n, shape.data(), 4);
+        break;
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT:
+        bufF_.resize(n);
+        for (size_t i = 0; i < n; ++i) bufF_[i] = static_cast<float>(resized.data[i]);
+        input = Ort::Value::CreateTensor<float>(mem, bufF_.data(), n, shape.data(), 4);
+        break;
+    default:
+        throw std::runtime_error("Desteklenmeyen model giris tipi");
+    }
+    const char* inNames[] = { inputName_.c_str() };
+    const char* outNames[] = { outputName_.c_str() };
+    auto outputs = session_.Run(Ort::RunOptions{ nullptr }, inNames, &input, 1, outNames, 1);
+
+    // Cikis [1,6,56]: kisi basina 17 x (y, x, skor) + kutu (ymin, xmin, ymax, xmax, skor); 0-1 arasi
+    const float* d = outputs[0].GetTensorData<float>();
+    size_t count = outputs[0].GetTensorTypeAndShapeInfo().GetElementCount();
+    const size_t people = count / 56;
+    for (size_t p = 0; p < people; ++p) {
+        const float* q = d + p * 56;
+        PersonPose pp;
+        pp.score = q[55];
+        if (pp.score < 0.2f) continue;
+        for (int i = 0; i < COCO_COUNT; ++i) {
+            pp.kp[i].y = q[i * 3 + 0] * bgr.rows;
+            pp.kp[i].x = q[i * 3 + 1] * bgr.cols;
+            pp.kp[i].score = q[i * 3 + 2];
+        }
+        out.push_back(pp);
+    }
+    std::sort(out.begin(), out.end(), [](const PersonPose& a, const PersonPose& b) { return a.score > b.score; });
+    return !out.empty();
+}

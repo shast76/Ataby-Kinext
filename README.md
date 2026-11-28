@@ -10,7 +10,9 @@ Kinext tracks your whole body with a webcam (or your phone's camera), turns it i
 
 <p align="center">
   <img src="docs/images/bowling.png" width="49%" alt="Bowling">
-  <img src="docs/images/keeper.png" width="49%" alt="Goalkeeper">
+  <img src="docs/images/tabletennis.png" width="49%" alt="Table Tennis">
+  <img src="docs/images/tabletennis_2p.png" width="49%" alt="Two-player Table Tennis">
+  <img src="docs/images/players.png" width="49%" alt="Choosing 1 or 2 players">
   <img src="docs/images/balloon.png" width="49%" alt="Balloon Pop">
   <img src="docs/images/dodge.png" width="49%" alt="Dodge">
   <img src="docs/images/home.png" width="49%" alt="Kinext Dashboard">
@@ -21,29 +23,32 @@ Kinext tracks your whole body with a webcam (or your phone's camera), turns it i
 
 ## Download
 
-Get **Kinext-1.1-Setup.exe** from the [Releases](https://github.com/shast76/Project-Kinext/releases) page and run it.
-The installer includes everything: the pose model, all libraries and the Visual C++ runtime.
-Updating from 1.0 keeps your settings and high scores.
+Get **Kinext-1.4-Setup.exe** from the [Releases](https://github.com/shast76/Ataby-Kinext/releases) page and run it.
+The installer includes everything: the pose models, all libraries and the Visual C++ runtime.
+Updating from an earlier version keeps your settings and high scores.
+
+> **1.4 is a Demo Release.** It is a preview of the new features; expect rough edges, especially in two-player mode.
 
 **Requirements:** Windows 10/11 64-bit · a webcam or your phone's camera · a DirectX 12 GPU is recommended (tracking falls back to the CPU without one)
 
 Place the camera on top of the TV or at chest height and stand 2–3 m back so your whole body is visible. Raise your hand to get the cursor.
 
-## What's new in 1.1
+## What's new in 1.4 (Demo Release)
 
-- **Real 3D games** with lighting, shadows and 3D mascots, in the style of Kinect Sports
-- **New Bowling** with real lane dimensions, pin physics and real scoring
-- **Goalkeeper**, a new game in a 3D stadium
-- **Create your own character** from 8 PNG parts
-- **Voice commands** that work offline
-- Balloon Pop and Dodge rebuilt in 3D
+- **Table Tennis**, a new game in a bright Frutiger Aero arena with a cheering crowd. Hold the paddle in your hand, swing to hit, smash from above.
+- **Two-player mode** for Table Tennis and Bowling: two people in front of one camera. Table Tennis is played head to head from a side camera, Bowling is played in turns with a two-row scoreboard.
+- **KayKit 3D characters** (CC0) with a character editor: character, headgear, cape and height
+- **New Bowling hall** with furniture, a smoother ball and pins, and an easier throw
+- **Upper body only** setting: the games ignore your legs when the camera can't see them
+- **Faster 3D**: lighting is cached for objects that don't move, so the games run smoother
+- **Goalkeeper** and the *Strike a Pose* placeholder were removed
 
 ## Games
 
 | | |
 |---|---|
-| 🎳 **Bowling** | Choose your bowling hand, reach out to the side to pick up the ball, step left or right to aim, then swing your arm back and forward to bowl. Swing speed sets the ball speed, and moving your hand sideways adds angle and hook. Features a real 18.3 m lane, colliding pins and real 10-pin scoring (strike and spare bonuses, extra rolls in the last frame) over 5 frames. The camera follows the ball down the lane. |
-| 🧤 **Goalkeeper** | You stand in goal while a striker runs up and shoots 10 times. Save with your hands, feet, head or body. Shots get faster and go for the corners more often. You are drawn semi-transparent so you can always see the ball. |
+| 🎳 **Bowling** | 1 or 2 players. Choose your bowling hand, reach out to the side to pick up the ball, step left or right to aim, then swing your arm back and forward to bowl. Swing speed sets the ball speed, and moving your hand sideways adds angle and hook. Features a real 18.3 m lane, colliding pins and real 10-pin scoring (strike and spare bonuses, extra rolls in the last frame) over 5 frames. The camera follows the ball down the lane. |
+| 🏓 **Table Tennis** | Your paddle follows the hand you play with. Put it in front of the ball to return it; swing harder for a faster shot, swing sideways to aim for the corners, hit downwards from above for a smash. Step left and right to move along the table. Serve changes every 2 points, first to 7 wins (by 2). In two-player mode, player 1 stands on the left and player 2 on the right. |
 | 🎈 **Balloon Pop** | Pop as many balloons as you can in 60 seconds in a sunny park. The camera faces you like a mirror. |
 | 🧱 **Dodge** | Lean left and right to dodge blocks rushing at you on a neon night road. You have 3 lives. |
 
@@ -60,6 +65,7 @@ Place the camera on top of the TV or at chest height and stand 2–3 m back so y
 - **Mascots:** in games you appear as **Robo**, **Pofi**, **Astro** or your own character, never as the camera image
 - **Phone camera:** use your phone as the camera over Wi-Fi (e.g. the IP Webcam app)
 - **Voice commands** (Windows speech recognition, fully offline, audio is never recorded or sent anywhere)
+- **Two-player mode:** pick *1 Player* or *2 Players* when you start Table Tennis or Bowling. Two players stand side by side, a bit further back from the camera.
 - **Turkish and English** interface
 - **Control hand** setting (automatic / left / right), camera selection, full screen and settings reset
 
@@ -67,7 +73,7 @@ Place the camera on top of the TV or at chest height and stand 2–3 m back so y
 
 Turn them on in **Settings → Voice**, then say:
 
-`Kinext, play bowling` · `Kinext, play goalkeeper` · `Kinext, play balloon pop` · `Kinext, play dodge` · `Kinext, home` · `Kinext, games` · `Kinext, store` · `Kinext, settings` · `Kinext, back` · `Kinext, play again` · `Kinext, full screen` · `Kinext, calibrate`
+`Kinext, play bowling` · `Kinext, play table tennis` · `Kinext, play balloon pop` · `Kinext, play dodge` · `Kinext, home` · `Kinext, games` · `Kinext, store` · `Kinext, settings` · `Kinext, back` · `Kinext, play again` · `Kinext, full screen` · `Kinext, calibrate`
 
 Commands are in English. If a Turkish speech recognizer is installed, Turkish commands such as `Kinext, bowling oyna` work too. If nothing is heard, check *Windows Settings → Privacy → Microphone* and *Time & language → Speech*.
 
@@ -109,6 +115,7 @@ Notes on the parts:
 2. **ONNX Runtime (DirectML)**: download the **Microsoft.ML.OnnxRuntime.DirectML** package from nuget.org. A `.nupkg` is just a zip file: rename it to `.zip` and extract it into `third_party/onnxruntime/`.
 3. **Model**: download `onnx/model.onnx` from the `Xenova/movenet-singlepose-lightning` repository on Hugging Face and save it as `models/movenet_lightning.onnx`.
    Optional, for more accurate tracking: `Xenova/movenet-singlepose-thunder` → `models/movenet_thunder.onnx`. It is used automatically if present.
+   For **two-player mode**, also download the MoveNet **MultiPose Lightning** ONNX model (its output shape is `[1, 6, 56]`) from Hugging Face and save it as `models/movenet_multipose.onnx`. Without it, Kinext runs in single-player mode only.
 
 You don't need to install OpenCV or raylib yourself. Thanks to `vcpkg.json`, Visual Studio downloads and builds them the first time you open the project, which can take 15–40 minutes.
 
@@ -123,7 +130,7 @@ You don't need to install OpenCV or raylib yourself. Thanks to `vcpkg.json`, Vis
 
 1. Install [Inno Setup](https://jrsoftware.org/isdl.php) 6 or 7
 2. Build `kinext_dashboard.exe` in Release
-3. Run `installer\build_installer.bat`. The result is `installer\Output\Kinext-1.1-Setup.exe`.
+3. Run `installer\build_installer.bat`. The result is `installer\Output\Kinext-1.4-Setup.exe`.
 
 ### Keys
 
@@ -133,6 +140,8 @@ You don't need to install OpenCV or raylib yourself. Thanks to `vcpkg.json`, Vis
 | `F11` | Full screen |
 | `Space` | Bowling: pick up and throw the ball (for testing) |
 | `L` / `R` | Bowling: choose left / right hand |
+| `Space` / `Enter` | Table Tennis: hit as player 1 / player 2 (for testing) |
+| `1` / `2` | Choose 1 or 2 players |
 
 Settings, high scores and your characters are stored in `%APPDATA%\Kinext\`.
 
@@ -141,18 +150,21 @@ Settings, high scores and your characters are stored in `%APPDATA%\Kinext\`.
 ```
 src/
   skeleton.hpp      Kinect-format skeleton + One Euro filter
-  pose.hpp/.cpp     MoveNet pose estimation (ONNX Runtime + DirectML), person-focused crop
+  pose.hpp/.cpp     MoveNet pose estimation (ONNX Runtime + DirectML), person-focused crop;
+                    MultiPose model for two-player mode
   tracker.*         Runs camera + pose tracking in the background
   camera*.*, mjpeg.*  Cameras and the phone camera (MJPEG over Wi-Fi)
   voice.*           Voice commands (Windows SAPI, offline)
   dash/             Dashboard and games (raylib)
     dashboard_main.cpp  Scenes: first-run setup, tabs, calibration, phone, games
-    r3d.hpp         Small 3D layer: CPU lighting, shapes, shadows
+    r3d.hpp         Small 3D layer: CPU lighting (with caching), shapes, shadows, .km3 models
+    character3d.hpp KayKit 3D characters: loading, posing from the skeleton, skinning
     avatar.hpp      2D mascots, avatar3d.hpp: 3D mascots
     characters.hpp  Custom PNG characters (loading, drag and drop, drawing)
-    game_*.hpp      Bowling, Goalkeeper, Balloon Pop, Dodge
+    game_*.hpp      Bowling, Table Tennis, Balloon Pop, Dodge
     ui.hpp, lang.hpp, settings.hpp  Theme, hand cursor, Turkish/English, settings
-assets/             Logo, icon, character template, example character
+assets/             Logo, icon, character template, example character,
+                    3D characters (characters3d/) and 3D models (models3d/, see CREDITS.txt)
 installer/          Inno Setup script and wizard images
 tools/              Generator for the character template
 ```
@@ -162,8 +174,20 @@ tools/              Generator for the character template
 1. ✅ Webcam skeleton tracking + gestures
 2. ✅ Xbox One style dashboard, store and mascots
 3. ✅ Calibration, phone camera, Turkish/English, installer (1.0)
-4. ✅ 3D games, new Bowling, Goalkeeper, custom characters, voice commands (1.1)
-5. More games (Strike a Pose, table tennis, boxing…) and two-player mode
-6. Real Kinect support (SDK 1.8 / libfreenect)
-7. Native Xbox version (UWP, Dev Mode, MediaCapture + DirectML)
-8. Game console version: a standalone Kinext console with a Raspberry Pi 5 + webcam that plugs into your TV
+4. ✅ 3D games, new Bowling, custom characters, voice commands (1.1)
+5. ✅ Table Tennis, two-player mode, KayKit characters (1.4 Demo)
+6. More games (boxing, athletics…) and two-player Balloon Pop and Dodge
+7. Real Kinect support (SDK 1.8 / libfreenect)
+8. Native Xbox version (UWP, Dev Mode, MediaCapture + DirectML)
+9. Game console version: a standalone Kinext console with a Raspberry Pi 5 + webcam that plugs into your TV
+
+## Credits
+
+- 3D characters and animations: [KayKit Adventurers & Character Animations](https://kaylousberg.itch.io/) by Kay Lousberg (CC0)
+- Bowling hall furniture: [Furniture Kit](https://kenney.nl/assets/furniture-kit) by Kenney (CC0)
+- Bowling ball and pins: [Bowling Ball and Pins](https://deplorablemountaineer.itch.io/bowling-ball-and-pins) by DeplorableMountaineer (CC0)
+- Table tennis table, paddle and ball: [Game Ready Table Tennis Asset Pack](https://oxygen3d.itch.io/game-ready-table-tennis-asset-pack) by oxygen3d
+- Crowd: [Frutiger Aero Avatar](https://sketchfab.com/3d-models/frutiger-aero-avatar-8fb3dc4524094fb5b49afc4bc0eb8f70) by NeoStraatos, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Simplified, recolored and animated for Kinext.
+- Pose models: [MoveNet](https://www.kaggle.com/models/google/movenet) by Google (Apache 2.0)
+
+See `assets/models3d/CREDITS.txt` and `installer/THIRD_PARTY_NOTICES.txt` for details.

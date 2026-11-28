@@ -7,6 +7,10 @@
 #include "rlgl.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <string>
 #include <functional>
 #include <vector>
 
@@ -15,6 +19,7 @@ namespace r3d {
 struct Mesh3 {
     std::vector<Vector3> pos, nrm;
     std::vector<float> shade;    // kose basina renk carpani (cizgili lobut gibi desenler icin 0-1, -1: ikinci renk)
+    std::vector<Color> col;      // istege bagli kose rengi (hazir modeller icin); bos ise cizim rengi kullanilir
 };
 
 // --- Sahne isigi ---
@@ -45,7 +50,7 @@ inline Mesh3 makeSphere(int seg = 18, int rings = 12) {
     return m;
 }
 // Y ekseni boyunca 0..1, yaricap 1 (kapakli)
-inline Mesh3 makeCylinder(int seg = 16) {
+inline Mesh3 makeCylinder(int seg = 24) {
     Mesh3 m;
     for (int i = 0; i < seg; ++i) {
         float a0 = 2 * PI * i / seg, a1 = 2 * PI * (i + 1) / seg;
@@ -93,26 +98,97 @@ inline Mesh3 makeLathe(const std::vector<Vector2>& prof, int seg, const std::fun
     return m;
 }
 
-inline const Mesh3& sphere()   { static Mesh3 m = makeSphere();   return m; }
-inline const Mesh3& sphereLo() { static Mesh3 m = makeSphere(10, 7); return m; }
+inline const Mesh3& sphere()   { static Mesh3 m = makeSphere(28, 18); return m; }
+inline const Mesh3& sphereLo() { static Mesh3 m = makeSphere(14, 9); return m; }
 inline const Mesh3& cylinder() { static Mesh3 m = makeCylinder(); return m; }
 inline const Mesh3& box()      { static Mesh3 m = makeBox();      return m; }
+
+// --- Grafik stili (tum oyunlar icin ortak; Ayarlar'dan secilir) ---
+struct Style {
+    int id = 0;                  // 0 klasik, 1 parlak spor, 2 cizgi film, 3 pastel
+    Color sky = { 255, 255, 255, 255 }, groundAmb = { 255, 255, 255, 255 };   // yarikure ortam isigi
+    float hemi = 0.f;            // 0: tek renk ortam, 1: tam gok/yer renkleri
+    float rimK = 0.f; Color rim = { 255, 255, 255, 255 };
+    int toonBands = 0;           // >0: basamakli (cizgi film) golgelendirme
+    float outline = 0.f;         // dis cizgi kalinligi (metre), 0: yok
+    Color outlineCol = { 25, 20, 35, 255 };
+    float saturation = 1.f, contrast = 1.f, brightness = 1.f;
+    float vignette = 0.f;        // ekran kenari karartma
+    Color tint = { 255, 255, 255, 255 };   // genel renk tonu
+};
+inline Style& style() { static Style S; return S; }
+inline const char* styleName(int id, bool en) {
+    static const char* tr[] = { "Klasik", "Parlak Spor", "Çizgi Film", "Pastel" };
+    static const char* eng[] = { "Classic", "Bright Sports", "Cartoon", "Pastel" };
+    id = id < 0 || id > 3 ? 0 : id;
+    return en ? eng[id] : tr[id];
+}
+inline int& styleStamp();
+inline void setStyle(int id) {
+    ++styleStamp();
+    Style S; S.id = id;
+    switch (id) {
+    case 1:   // Kinect Sports gibi: sicak gunes, gok mavisi ortam, beyaz kenar parlamasi, canli renkler
+        S.sky = { 228, 238, 255, 255 }; S.groundAmb = { 255, 228, 195, 255 }; S.hemi = 0.6f;
+        S.rimK = 0.42f; S.rim = { 255, 250, 235, 255 };
+        S.saturation = 1.35f; S.contrast = 1.15f; S.brightness = 1.0f; S.vignette = 0.32f;
+        break;
+    case 2:   // cizgi film: 3 basamakli isik, siyah dis cizgiler, doygun renkler
+        S.sky = { 235, 240, 255, 255 }; S.groundAmb = { 255, 235, 210, 255 }; S.hemi = 0.3f;
+        S.toonBands = 3; S.outline = 0.024f; S.rimK = 0.15f;
+        S.saturation = 1.3f; S.contrast = 1.05f; S.brightness = 1.05f; S.vignette = 0.12f;
+        break;
+    case 3:   // pastel: yumusak isik, dusuk kontrast, acik tonlar
+        S.sky = { 230, 225, 255, 255 }; S.groundAmb = { 255, 225, 235, 255 }; S.hemi = 1.f;
+        S.rimK = 0.6f; S.rim = { 255, 240, 255, 255 };
+        S.saturation = 0.8f; S.contrast = 0.85f; S.brightness = 1.12f; S.tint = { 255, 246, 252, 255 };
+        break;
+    default: break;
+    }
+    style() = S;
+}
 
 // --- Isik hesabi ---
 inline Color shadeColor(Color base, Vector3 p, Vector3 n, float spec) {
     const Lighting& L = light();
+    const Style& S = style();
     float d1 = (std::max)(0.f, Vector3DotProduct(n, L.sun));
     float d2 = (std::max)(0.f, Vector3DotProduct(n, L.fill));
-    float k = L.ambient + L.sunK * d1 + L.fillK * d2;
-    float r = base.r / 255.f * k * L.sunColor.r / 255.f;
-    float g = base.g / 255.f * k * L.sunColor.g / 255.f;
-    float b = base.b / 255.f * k * L.sunColor.b / 255.f;
-    if (spec > 0) {
-        Vector3 v = Vector3Normalize(Vector3Subtract(L.eye, p));
-        Vector3 h = Vector3Normalize(Vector3Add(v, L.sun));
-        float s = std::pow((std::max)(0.f, Vector3DotProduct(n, h)), L.shininess) * spec * L.specK;
-        r += s; g += s; b += s;
+    if (S.toonBands > 0) {   // basamakli isik
+        d1 = d1 > 0.55f ? 1.f : d1 > 0.12f ? 0.55f : 0.f;
+        d2 = d2 > 0.4f ? 0.6f : 0.f;
     }
+    float ka = L.ambient, kd = L.sunK * d1 + L.fillK * d2;
+    // ortam isigi: yukari bakan yuzeyler gok, asagi bakanlar yer rengini alir
+    float up = n.y * 0.5f + 0.5f;
+    float ar = 1.f + S.hemi * ((S.groundAmb.r + (S.sky.r - S.groundAmb.r) * up) / 255.f - 1.f);
+    float ag = 1.f + S.hemi * ((S.groundAmb.g + (S.sky.g - S.groundAmb.g) * up) / 255.f - 1.f);
+    float ab = 1.f + S.hemi * ((S.groundAmb.b + (S.sky.b - S.groundAmb.b) * up) / 255.f - 1.f);
+    float r = base.r / 255.f * (ka * ar + kd * L.sunColor.r / 255.f);
+    float g = base.g / 255.f * (ka * ag + kd * L.sunColor.g / 255.f);
+    float b = base.b / 255.f * (ka * ab + kd * L.sunColor.b / 255.f);
+    Vector3 v = Vector3Normalize(Vector3Subtract(L.eye, p));
+    if (spec > 0) {
+        Vector3 h = Vector3Normalize(Vector3Add(v, L.sun));
+        float sp = std::pow((std::max)(0.f, Vector3DotProduct(n, h)), L.shininess) * spec * L.specK;
+        if (S.toonBands > 0) sp = sp > 0.25f ? 0.5f * spec : 0.f;
+        r += sp; g += sp; b += sp;
+    }
+    // hafif pozlama: koyu dokular (KayKit, masa, mobilya) simsiyah gorunmesin
+    // (pow yerine ucuz egri: koyu tonlari kaldirir, acik tonlari pek degistirmez)
+    auto lift = [](float x) { x = (std::max)(x, 0.f); return x < 1.f ? x * (1.28f - 0.22f * x) : x * 1.06f; };
+    r = lift(r); g = lift(g); b = lift(b);
+    if (S.rimK > 0) {   // kenar parlamasi: karakterleri arka plandan ayirir
+        float f = 1.f - (std::max)(0.f, Vector3DotProduct(n, v));
+        float rim = f * f * f * S.rimK;
+        if (S.toonBands > 0) rim = rim > 0.08f ? S.rimK * 0.6f : 0.f;
+        r += rim * S.rim.r / 255.f; g += rim * S.rim.g / 255.f; b += rim * S.rim.b / 255.f;
+    }
+    // renk ayari: doygunluk, kontrast, parlaklik, ton
+    float lum = 0.299f * r + 0.587f * g + 0.114f * b;
+    r = lum + (r - lum) * S.saturation; g = lum + (g - lum) * S.saturation; b = lum + (b - lum) * S.saturation;
+    r = (r - 0.5f) * S.contrast + 0.5f; g = (g - 0.5f) * S.contrast + 0.5f; b = (b - 0.5f) * S.contrast + 0.5f;
+    r *= S.brightness * S.tint.r / 255.f; g *= S.brightness * S.tint.g / 255.f; b *= S.brightness * S.tint.b / 255.f;
     if (L.fogColor.a > 0) {
         float dist = Vector3Distance(L.eye, p);
         float f = std::clamp((dist - L.fogStart) / (L.fogEnd - L.fogStart), 0.f, 1.f) * L.fogColor.a / 255.f;
@@ -124,29 +200,148 @@ inline Color shadeColor(Color base, Vector3 p, Vector3 n, float spec) {
     return { c8(r), c8(g), c8(b), static_cast<unsigned char>(base.a * L.alpha) };
 }
 
+inline bool& outlineSuspended() { static bool b = false; return b; }
+
 // Mesh'i donusumle ciz. col2: desen bolgelerinin rengi (lobut seridi gibi)
 inline void draw(const Mesh3& m, const Matrix& M, Color col, float spec = 0.f, Color col2 = BLANK) {
     Matrix N = MatrixTranspose(MatrixInvert(M));
     const size_t n = m.pos.size();
-    rlBegin(RL_TRIANGLES);
+    if (n == 0) return;
+    const Lighting& L = light();
+    const Style& S = style();
+    const bool outline = S.outline > 0 && !outlineSuspended() && col.a == 255 && L.alpha >= 1.f;
+    static std::vector<Vector3> P, Q;
+    P.resize(n); Q.resize(n);
     for (size_t i = 0; i < n; ++i) {
-        if (i % 3 == 0) rlCheckRenderBatchLimit(3);
-        Vector3 p = Vector3Transform(m.pos[i], M);
+        P[i] = Vector3Transform(m.pos[i], M);
         Vector3 q = { m.nrm[i].x * N.m0 + m.nrm[i].y * N.m4 + m.nrm[i].z * N.m8,
                       m.nrm[i].x * N.m1 + m.nrm[i].y * N.m5 + m.nrm[i].z * N.m9,
                       m.nrm[i].x * N.m2 + m.nrm[i].y * N.m6 + m.nrm[i].z * N.m10 };
-        q = Vector3Normalize(q);
-        Color base = (m.shade[i] < 0 && col2.a > 0) ? col2 : col;
-        Color c = shadeColor(base, p, q, spec);
+        Q[i] = Vector3Normalize(q);
+    }
+    rlBegin(RL_TRIANGLES);
+    for (size_t i = 0; i < n; ++i) {
+        if (i % 3 == 0) rlCheckRenderBatchLimit(3);
+        Color base = !m.col.empty() ? Color{ static_cast<unsigned char>(m.col[i].r * col.r / 255), static_cast<unsigned char>(m.col[i].g * col.g / 255),
+                                             static_cast<unsigned char>(m.col[i].b * col.b / 255), col.a }
+                   : (m.shade[i] < 0 && col2.a > 0) ? col2 : col;
+        Color c = shadeColor(base, P[i], Q[i], spec);
         rlColor4ub(c.r, c.g, c.b, c.a);
-        rlVertex3f(p.x, p.y, p.z);
+        rlVertex3f(P[i].x, P[i].y, P[i].z);
+    }
+    rlEnd();
+    if (!outline) return;
+    // dis cizgi ("ters kabuk"): normaller boyunca sisirilmis sekil, sadece kameraya arkasi donuk ucgenler
+    const float w = S.outline * (std::max)(1.f, Vector3Distance(L.eye, P[0]) / 6.f);   // uzakta da gorunsun
+    rlBegin(RL_TRIANGLES);
+    for (size_t i = 0; i + 2 < n; i += 3) {
+        Vector3 nc = Vector3Add(Vector3Add(Q[i], Q[i + 1]), Q[i + 2]);
+        Vector3 pc = Vector3Scale(Vector3Add(Vector3Add(P[i], P[i + 1]), P[i + 2]), 1.f / 3.f);
+        if (Vector3DotProduct(nc, Vector3Subtract(L.eye, pc)) > 0) continue;   // on yuz: cizme
+        rlCheckRenderBatchLimit(3);
+        rlColor4ub(S.outlineCol.r, S.outlineCol.g, S.outlineCol.b, 255);
+        for (int k = 0; k < 3; ++k) {
+            Vector3 v = Vector3Add(P[i + k], Vector3Scale(Q[i + k], w));
+            rlVertex3f(v.x, v.y, v.z);
+        }
     }
     rlEnd();
 }
 
+// Hazir model (.km3): "KM3\0", kose sayisi, renk var mi; her kose: konum, normal, golge (+ RGBA)
+inline Mesh3 loadKM3(const char* path) {
+    Mesh3 m;
+    FILE* f = std::fopen(path, "rb");
+    if (!f) return m;
+    char magic[4]{};
+    unsigned n = 0, hasCol = 0;
+    if (std::fread(magic, 1, 4, f) == 4 && std::memcmp(magic, "KM3", 4) == 0 && std::fread(&n, 4, 1, f) == 1 && std::fread(&hasCol, 4, 1, f) == 1 && n < 2000000) {
+        m.pos.resize(n); m.nrm.resize(n); m.shade.resize(n);
+        if (hasCol) m.col.resize(n);
+        for (unsigned i = 0; i < n; ++i) {
+            float v[7];
+            if (std::fread(v, 4, 7, f) != 7) { m = Mesh3{}; break; }
+            m.pos[i] = { v[0], v[1], v[2] }; m.nrm[i] = { v[3], v[4], v[5] }; m.shade[i] = v[6];
+            if (hasCol && std::fread(&m.col[i], 4, 1, f) != 1) { m = Mesh3{}; break; }
+        }
+    }
+    std::fclose(f);
+    if (m.pos.size() % 3) m = Mesh3{};
+    return m;
+}
+// assets/models3d/<ad>.km3 bir kez yuklenir; bulunamazsa bos model (cizim atlanir)
+inline const Mesh3& model(const std::string& name) {
+    static std::map<std::string, Mesh3> cache;
+    auto it = cache.find(name);
+    if (it == cache.end()) {
+        it = cache.emplace(name, loadKM3(("assets/models3d/" + name + ".km3").c_str())).first;
+        TraceLog(LOG_INFO, "KINEXT: model %s %s", name.c_str(), it->second.pos.empty() ? "BULUNAMADI" : "yuklendi");
+    }
+    return it->second;
+}
+inline bool hasModel(const std::string& name) { return !model(name).pos.empty(); }
+
+// --- Onbellekli cizim (performans) ---
+// Isik hesabi kose basina pahali; kipirdamayan nesnelerde (mobilya, masa, yan pist lobutlari) bir kez
+// hesaplanip saklanir, hareketli kalabalikta da renkler bir kez hesaplanip sadece konumlar donusturulur.
+inline std::vector<Color> bakeColors(const Mesh3& m, const Matrix& M, Color col, float spec = 0.f, Color col2 = BLANK) {
+    Matrix N = MatrixTranspose(MatrixInvert(M));
+    std::vector<Color> out(m.pos.size());
+    for (size_t i = 0; i < m.pos.size(); ++i) {
+        Vector3 P = Vector3Transform(m.pos[i], M);
+        Vector3 q = Vector3Normalize({ m.nrm[i].x * N.m0 + m.nrm[i].y * N.m4 + m.nrm[i].z * N.m8,
+                                       m.nrm[i].x * N.m1 + m.nrm[i].y * N.m5 + m.nrm[i].z * N.m9,
+                                       m.nrm[i].x * N.m2 + m.nrm[i].y * N.m6 + m.nrm[i].z * N.m10 });
+        Color base = !m.col.empty() ? Color{ static_cast<unsigned char>(m.col[i].r * col.r / 255), static_cast<unsigned char>(m.col[i].g * col.g / 255),
+                                             static_cast<unsigned char>(m.col[i].b * col.b / 255), col.a }
+                   : (m.shade[i] < 0 && col2.a > 0) ? col2 : col;
+        out[i] = shadeColor(base, P, q, spec);
+    }
+    return out;
+}
+// Renkleri onceden hesaplanmis modeli M ile ciz (isik yeniden hesaplanmaz)
+inline void drawPrelit(const Mesh3& m, const Matrix& M, const std::vector<Color>& C) {
+    const size_t n = (std::min)(m.pos.size(), C.size());
+    rlBegin(RL_TRIANGLES);
+    for (size_t i = 0; i < n; ++i) {
+        if (i % 3 == 0) rlCheckRenderBatchLimit(3);
+        const Vector3& v = m.pos[i];
+        rlColor4ub(C[i].r, C[i].g, C[i].b, C[i].a);
+        rlVertex3f(M.m0 * v.x + M.m4 * v.y + M.m8 * v.z + M.m12, M.m1 * v.x + M.m5 * v.y + M.m9 * v.z + M.m13, M.m2 * v.x + M.m6 * v.y + M.m10 * v.z + M.m14);
+    }
+    rlEnd();
+}
+// Duragan nesne: matris, renk ya da kamera belirgin degisirse yeniden hesaplanir
+struct Baked { Matrix M{}; Vector3 eye{}; Color col{}; const Mesh3* mesh = nullptr; std::vector<Color> C; int styleId = -1; };
+inline int& styleStamp() { static int s = 0; return s; }
+inline void drawStatic(const Mesh3& m, const Matrix& M, Color col, float spec, Baked& b, Color col2 = BLANK) {
+    if (m.pos.empty()) return;
+    const Lighting& L = light();
+    bool same = b.mesh == &m && std::memcmp(&b.M, &M, sizeof(Matrix)) == 0 && std::memcmp(&b.col, &col, sizeof(Color)) == 0
+                && Vector3Distance(b.eye, L.eye) < 0.4f && b.styleId == styleStamp() && b.C.size() == m.pos.size();
+    if (!same) { b.C = bakeColors(m, M, col, spec, col2); b.M = M; b.eye = L.eye; b.col = col; b.mesh = &m; b.styleId = styleStamp(); }
+    drawPrelit(m, M, b.C);
+}
+
 // 3D sahne basi/sonu: kendi sekillerimiz iki yuzlu cizilir (yuz yonune bagli kesilme olmasin)
 inline void beginScene(const Camera3D& cam) { BeginMode3D(cam); rlDisableBackfaceCulling(); }
-inline void endScene() { rlEnableBackfaceCulling(); EndMode3D(); }
+// Kenar yumusatma icin sahne 2 kat cozunurlukte cizilir; 2D cizimler bu olcekle buyutulur
+inline float& superSample() { static float s = 1.f; return s; }
+
+inline void endScene() {
+    rlEnableBackfaceCulling(); EndMode3D();
+    if (superSample() != 1.f) rlScalef(superSample(), superSample(), 1.f);   // EndMode3D 2D olcegini sifirlar
+    // stile gore ekran kenarlarini karart (sinematik his)
+    float v = style().vignette;
+    if (v > 0) {
+        const int W = 1280, H = 720, e = 260;
+        Color dark = { 0, 0, 0, static_cast<unsigned char>(255 * v) }, clear = { 0, 0, 0, 0 };
+        DrawRectangleGradientV(0, 0, W, e / 2, dark, clear);
+        DrawRectangleGradientV(0, H - e / 2, W, e / 2, clear, dark);
+        DrawRectangleGradientH(0, 0, e, H, dark, clear);
+        DrawRectangleGradientH(W - e, 0, e, H, clear, dark);
+    }
+}
 
 // --- Kolay cizim yardimcilari ---
 inline Matrix trs(Vector3 t, Vector3 s, Matrix rot = MatrixIdentity()) {
@@ -169,13 +364,37 @@ inline void ellipsoid(Vector3 c, Vector3 r, Color col, Matrix rot = MatrixIdenti
 inline void ellipsoid(Vector3 c, Vector3 r, Matrix rot, Color col, float spec = 0.f) { draw(sphere(), trs(c, r, rot), col, spec); }
 inline void cube(Vector3 c, Vector3 size, Color col, float yaw = 0.f, float spec = 0.f) { draw(box(), trs(c, size, MatrixRotateY(yaw)), col, spec); }
 inline void cubeRot(Vector3 c, Vector3 size, Matrix rot, Color col, float spec = 0.f) { draw(box(), trs(c, size, rot), col, spec); }
-// a'dan b'ye yuvarlak uclu cubuk (kol, bacak)
-inline void capsule(Vector3 a, Vector3 b, float r, Color col, float spec = 0.f) {
+// a'dan b'ye tek parca, puruzsuz uzuv: iki ucu yarim kure, araya incelen govde (ra -> rb)
+inline void limb(Vector3 a, Vector3 b, float ra, float rb, Color col, float spec = 0.f) {
     Vector3 d = Vector3Subtract(b, a);
     float len = Vector3Length(d);
-    if (len > 1e-4f) draw(cylinder(), trs(a, { r, len, r }, alignY(d)), col, spec);
-    ballLo(a, r, col); ballLo(b, r, col);
+    if (len < 1e-5f) { ball(a, (std::max)(ra, rb), col, spec); return; }
+    Vector3 ax = Vector3Scale(d, 1.f / len);
+    Vector3 t1 = std::fabs(ax.y) < 0.9f ? Vector3Normalize(Vector3CrossProduct(ax, { 0, 1, 0 })) : Vector3Normalize(Vector3CrossProduct(ax, { 1, 0, 0 }));
+    Vector3 t2 = Vector3CrossProduct(ax, t1);
+    const int seg = 24, cap = 7;
+    // enlem halkalari: a ucunun yarim kuresi (-90..0), b ucunun yarim kuresi (0..90)
+    std::vector<std::pair<Vector3, float>> rings;   // (merkez, yaricap) + enlem acisi
+    std::vector<float> lat;
+    for (int i = 0; i <= cap; ++i) { float th = -PI / 2 + PI / 2 * i / cap; rings.push_back({ Vector3Add(a, Vector3Scale(ax, std::sin(th) * ra)), std::cos(th) * ra }); lat.push_back(th); }
+    for (int i = 0; i <= cap; ++i) { float th = PI / 2 * i / cap; rings.push_back({ Vector3Add(b, Vector3Scale(ax, std::sin(th) * rb)), std::cos(th) * rb }); lat.push_back(th); }
+    static Mesh3 m;
+    m.pos.clear(); m.nrm.clear(); m.shade.clear();
+    auto V = [&](size_t ri, int k, Vector3& p, Vector3& n) {
+        float ph = 2 * PI * k / seg;
+        Vector3 radial = Vector3Add(Vector3Scale(t1, std::cos(ph)), Vector3Scale(t2, std::sin(ph)));
+        p = Vector3Add(rings[ri].first, Vector3Scale(radial, rings[ri].second));
+        n = Vector3Normalize(Vector3Add(Vector3Scale(radial, std::cos(lat[ri])), Vector3Scale(ax, std::sin(lat[ri]))));
+    };
+    for (size_t ri = 0; ri + 1 < rings.size(); ++ri)
+        for (int k = 0; k < seg; ++k) {
+            Vector3 p[4], n[4];
+            V(ri, k, p[0], n[0]); V(ri, k + 1, p[1], n[1]); V(ri + 1, k + 1, p[2], n[2]); V(ri + 1, k, p[3], n[3]);
+            for (int q : { 0, 1, 2, 0, 2, 3 }) { m.pos.push_back(p[q]); m.nrm.push_back(n[q]); m.shade.push_back(1); }
+        }
+    draw(m, MatrixIdentity(), col, spec);
 }
+inline void capsule(Vector3 a, Vector3 b, float r, Color col, float spec = 0.f) { limb(a, b, r, r, col, spec); }
 inline void rod(Vector3 a, Vector3 b, float r, Color col, float spec = 0.f) {
     Vector3 d = Vector3Subtract(b, a);
     float len = Vector3Length(d);
@@ -212,7 +431,9 @@ inline void flatQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color col) {
 // Isikli yatay zemin parcasi (yukari bakan)
 inline void ground(float x0, float z0, float x1, float z1, float y, Color col, float spec = 0.f) {
     Vector3 c = { (x0 + x1) / 2, y - 0.005f, (z0 + z1) / 2 };
+    outlineSuspended() = true;   // zemine dis cizgi yok
     draw(box(), trs(c, { x1 - x0, 0.01f, z1 - z0 }), col, spec);
+    outlineSuspended() = false;
 }
 
 // Dokulu dortgen (karakter parcalari icin): 4 kose, saat yonunde ust-sol'dan

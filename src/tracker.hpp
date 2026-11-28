@@ -9,6 +9,10 @@
 struct TrackerState {
     // Iskelet 0-1 arasi koordinatlarla ve AYNALANMIS: oyuncu sagina gidince x buyur (ayna gibi)
     Skeleton skeleton;
+    // Iki kisilik mod: players[0] ekranda soldaki, players[1] sagdaki kisi (yer degistirse de karismaz)
+    Skeleton players[2];
+    int playerCount = 0;        // kamerada gorulen kisi (en fazla 2)
+    bool multiplayer = false;   // cok kisilik model calisiyor mu
     bool running = false;
     float fps = 0;
     int camIndex = -1;          // -1: telefon kamerasi kullaniliyor
@@ -33,6 +37,9 @@ public:
     void selectCamera(int index);   // is parcaciginda uygulanir
     void selectPhone(const std::string& address);   // Wi-Fi telefon kamerasi (IP Webcam vb.)
     std::string error() const;
+    // Iki kisilik mod: cok kisilik modeli acar/kapatir (models/movenet_multipose.onnx gerekir)
+    void setMultiplayer(bool on);
+    bool multiplayerAvailable() const;
 
 private:
     struct Impl;

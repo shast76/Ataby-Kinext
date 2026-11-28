@@ -13,6 +13,9 @@ struct GameContext {
     const Skeleton& body;     // 0-1, aynalanmis iskelet
     float time;               // toplam sure (animasyonlar icin)
     int hand = 0;             // ayarlardaki kontrol eli: 0 otomatik, 1 sol, 2 sag
+    // Iki kisilik mod: body ekranda soldaki (1. oyuncu), body2 sagdaki (2. oyuncu)
+    const Skeleton* body2 = nullptr;
+    int players = 1;
 };
 
 enum class GameAction { None, Restart, Exit };
@@ -21,6 +24,9 @@ class Game {
 public:
     virtual ~Game() = default;
     virtual void reset() = 0;
+    // Iki kisilik mod destegi (kamerada iki kisi): oyun destekliyorsa secim ekrani cikar
+    virtual bool supportsTwoPlayers() const { return false; }
+    virtual void setPlayers(int n) { (void)n; }
     virtual GameAction frame(GameContext& c) = 0;
     virtual int score() const = 0;
     virtual bool finished() const = 0;
@@ -40,8 +46,7 @@ inline const std::vector<GameInfo>& catalog() {
         { "balloon", "Balon Patlat", "Balloon Pop",  "Yükselen balonları ellerinle patlat", "Pop balloons with your hands", true  },
         { "dodge",   "Engelden Kaç", "Dodge",        "Sağa sola kayarak bloklardan kaç",    "Lean left and right to dodge", true  },
         { "bowling", "Bowling",      "Bowling",      "Kolunu savur, lobutları devir",       "Swing your arm, knock pins down",     true  },
-        { "pose",    "Pozu Tut",     "Strike a Pose","Ekrandaki pozu taklit et",            "Copy the pose on screen",                 false },
-        { "keeper",  "Kaleci",       "Goalkeeper",   "Şutları elinle, ayağınla kurtar",        "Stop the shots with your body",      true  },
+        { "tabletennis", "Masa Tenisi", "Table Tennis", "Raketini savur, rakibini geç",     "Swing your paddle, beat your rival",  true  },
     };
     return list;
 }
@@ -88,21 +93,14 @@ inline void drawCover(const std::string& id, Rectangle r, float time, Color acce
                 DrawRectangleRec({ p.x - u * 0.03f, p.y - u * 0.03f, u * 0.06f, u * 0.015f }, RED);
             }
         DrawCircleV({ rx(0.5f), ry(0.8f) }, u * 0.12f, { 30, 60, 160, 255 });
-    } else if (id == "pose") {
-        DrawRectangleGradientV(static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(r.width), static_cast<int>(r.height), { 120, 40, 160, 255 }, { 230, 90, 150, 255 });
-        Vector2 c = { rx(0.5f), ry(0.45f) };
-        DrawCircleV({ c.x, c.y - u * 0.25f }, u * 0.09f, WHITE);
-        DrawLineEx({ c.x, c.y - u * 0.15f }, { c.x, c.y + u * 0.15f }, u * 0.06f, WHITE);
-        DrawLineEx({ c.x, c.y - u * 0.1f }, { c.x - u * 0.25f, c.y - u * 0.3f }, u * 0.05f, WHITE);
-        DrawLineEx({ c.x, c.y - u * 0.1f }, { c.x + u * 0.25f, c.y - u * 0.3f }, u * 0.05f, WHITE);
-        DrawLineEx({ c.x, c.y + u * 0.15f }, { c.x - u * 0.15f, c.y + u * 0.4f }, u * 0.05f, WHITE);
-        DrawLineEx({ c.x, c.y + u * 0.15f }, { c.x + u * 0.15f, c.y + u * 0.4f }, u * 0.05f, WHITE);
-    } else if (id == "keeper") {
-        DrawRectangleGradientV(static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(r.width), static_cast<int>(r.height), { 40, 130, 60, 255 }, { 70, 170, 80, 255 });
-        DrawRectangleLinesEx({ rx(0.15f), ry(0.2f), r.width * 0.7f, r.height * 0.5f }, u * 0.03f, WHITE);
-        for (int i = 1; i < 8; ++i) DrawLineEx({ rx(0.15f + i * 0.0875f), ry(0.2f) }, { rx(0.15f + i * 0.0875f), ry(0.7f) }, 1, { 255, 255, 255, 90 });
-        DrawCircleV({ rx(0.62f), ry(0.42f) }, u * 0.08f, WHITE);
-        DrawCircleV({ rx(0.62f), ry(0.42f) }, u * 0.03f, BLACK);
+    } else if (id == "tabletennis") {
+        DrawRectangleGradientV(static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(r.width), static_cast<int>(r.height), { 60, 150, 235, 255 }, { 30, 100, 200, 255 });
+        DrawRectangleRec({ rx(0.12f), ry(0.55f), r.width * 0.76f, r.height * 0.18f }, { 30, 90, 50, 255 });
+        DrawRectangleLinesEx({ rx(0.12f), ry(0.55f), r.width * 0.76f, r.height * 0.18f }, u * 0.012f, WHITE);
+        DrawRectangleRec({ rx(0.495f), ry(0.47f), u * 0.012f, r.height * 0.26f }, WHITE);
+        DrawCircleV({ rx(0.68f), ry(0.34f) }, u * 0.12f, { 200, 40, 50, 255 });
+        DrawLineEx({ rx(0.68f), ry(0.34f) }, { rx(0.8f), ry(0.5f) }, u * 0.04f, { 210, 170, 110, 255 });
+        DrawCircleV({ rx(0.35f), ry(0.3f) }, u * 0.035f, WHITE);
     } else {
         DrawRectangleRec(r, accent);
     }

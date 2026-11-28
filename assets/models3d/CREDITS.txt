@@ -1,0 +1,16 @@
+Bowling Ball and Pins by DeplorableMountaineer
+https://deplorablemountaineer.itch.io/bowling-ball-and-pins
+License: Creative Commons Zero v1.0 Universal (CC0)
+Converted to .km3 (smoothed normals, subdivided ball) for Kinext.
+
+Furniture models: Kenney Furniture Kit (www.kenney.nl), CC0 - see LICENSE_Kenney_Furniture.txt
+
+
+Crowd (Table Tennis): "Frutiger Aero Avatar" by NeoStraatos
+https://sketchfab.com/3d-models/frutiger-aero-avatar-8fb3dc4524094fb5b49afc4bc0eb8f70
+License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+Changes: split into body/arms, simplified (fewer polygons), recolored, new animations.
+
+Table tennis table, paddle and ball: "Game Ready Table Tennis Asset Pack" by oxygen3d
+https://oxygen3d.itch.io/game-ready-table-tennis-asset-pack
+Converted to .km3 (texture colors baked to vertices) for Kinext.

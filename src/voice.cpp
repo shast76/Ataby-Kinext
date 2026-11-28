@@ -83,7 +83,7 @@ const Phrase EN_PHRASES[] = {
     { L"play balloon pop", VoiceCmd::PlayBalloon }, { L"play balloons", VoiceCmd::PlayBalloon },
     { L"play dodge", VoiceCmd::PlayDodge },
     { L"play bowling", VoiceCmd::PlayBowling },
-    { L"play goalkeeper", VoiceCmd::PlayKeeper }, { L"play keeper", VoiceCmd::PlayKeeper },
+    { L"play table tennis", VoiceCmd::PlayTableTennis }, { L"play ping pong", VoiceCmd::PlayTableTennis },
     { L"full screen", VoiceCmd::Fullscreen }, { L"calibrate", VoiceCmd::Calibrate },
 };
 const Phrase TR_PHRASES[] = {
@@ -94,7 +94,7 @@ const Phrase TR_PHRASES[] = {
     { L"balon patlat", VoiceCmd::PlayBalloon }, { L"balon oyna", VoiceCmd::PlayBalloon },
     { L"engelden kaç", VoiceCmd::PlayDodge },
     { L"bowling oyna", VoiceCmd::PlayBowling }, { L"bowling", VoiceCmd::PlayBowling },
-    { L"kaleci oyna", VoiceCmd::PlayKeeper }, { L"kaleci", VoiceCmd::PlayKeeper },
+    { L"masa tenisi oyna", VoiceCmd::PlayTableTennis }, { L"masa tenisi", VoiceCmd::PlayTableTennis }, { L"pinpon", VoiceCmd::PlayTableTennis },
     { L"tam ekran", VoiceCmd::Fullscreen }, { L"kalibrasyon", VoiceCmd::Calibrate },
 };
 const wchar_t* WAKE[] = { L"kinext", L"kinect" };

@@ -30,3 +30,22 @@ private:
     std::vector<float> bufF_;
     std::vector<uint8_t> bufU8_;
 };
+
+// Cok kisilik MoveNet (MultiPose Lightning): tek karede 6 kisiye kadar; iki kisilik mod icin
+struct PersonPose { Keypoints kp{}; float score = 0; };
+class MultiPoseEstimator {
+public:
+    MultiPoseEstimator(const std::filesystem::path& modelPath, bool useGpu);
+    // Bulunan kisiler (guvene gore buyukten kucuge), nokta koordinatlari goruntu pikseli
+    bool estimate(const cv::Mat& bgr, std::vector<PersonPose>& out);
+    const std::string& backend() const { return backend_; }
+
+private:
+    Ort::Env env_{ ORT_LOGGING_LEVEL_WARNING, "KinextMulti" };
+    Ort::Session session_{ nullptr };
+    std::string inputName_, outputName_, backend_ = "CPU";
+    ONNXTensorElementDataType inputType_ = ONNX_TENSOR_ELEMENT_DATA_TYPE_INT32;
+    std::vector<int32_t> bufI_;
+    std::vector<float> bufF_;
+    std::vector<uint8_t> bufU8_;
+};

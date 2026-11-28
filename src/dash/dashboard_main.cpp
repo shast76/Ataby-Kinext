@@ -5,14 +5,14 @@
 #include "game_balloon.hpp"
 #include "game_dodge.hpp"
 #include "game_bowling.hpp"
-#include "game_keeper.hpp"
+#include "game_tabletennis.hpp"
 #include "../voice.hpp"
 #include "settings.hpp"
 #include <filesystem>
 #include <map>
 #include <memory>
 
-enum class Scene { PickLanguage, PickColor, PickAvatar, Dashboard, Playing, Calibrate, Phone };
+enum class Scene { PickLanguage, PickColor, PickAvatar, Dashboard, Playing, Calibrate, Phone, EditAvatar, PickPlayers };
 enum class Tab { Home, Games, Store, Settings };
 
 class App {
@@ -22,11 +22,13 @@ public:
         games_["balloon"] = std::make_unique<BalloonGame>(&s_.best["balloon"]);
         games_["dodge"] = std::make_unique<DodgeGame>(&s_.best["dodge"]);
         games_["bowling"] = std::make_unique<BowlingGame>(&s_.best["bowling"]);
-        games_["keeper"] = std::make_unique<KeeperGame>(&s_.best["keeper"]);
+        games_["tabletennis"] = std::make_unique<TableTennisGame>(&s_.best["tabletennis"]);
         cameraNames_ = tracker_.cameraNames();
         setLang(s_.lang);
         CharacterLibrary::get().refresh();
         resolveAvatar();
+        if (!s_.look.empty()) avatarcfg::player().load(s_.look);
+        else avatarcfg::player().randomize(static_cast<unsigned>(std::time(nullptr)));
         scene_ = s_.setupDone ? Scene::Dashboard : Scene::PickLanguage;
     }
 
@@ -37,6 +39,11 @@ public:
         setLang(s_.lang);
         TrackerState ts = tracker_.state();
         body_ = ts.skeleton;
+        body2_ = Skeleton{};
+        playerCount_ = ts.playerCount;
+        if (multiOn_ && ts.multiplayer) { body_ = ts.players[0]; body2_ = ts.players[1]; }
+        if (s_.upperOnly && body_.valid) lockLegs(body_);
+        if (s_.upperOnly && body2_.valid) lockLegs(body2_);
         fps_ = ts.fps;
         camIndex_ = ts.camIndex;
         backend_ = ts.backend;
@@ -64,6 +71,8 @@ public:
         case Scene::Playing:    playing(dt); break;
         case Scene::Calibrate:  calibrate(dt); break;
         case Scene::Phone:      phoneScreen(); break;
+        case Scene::EditAvatar: editAvatar(); break;
+        case Scene::PickPlayers: pickPlayers(); break;
         }
         ui_.end();
 
@@ -81,7 +90,10 @@ public:
 
 private:
     // ---------------- ortak ----------------
-    void go(Scene s) { scene_ = s; fade_ = 1.f; }
+    void go(Scene s) {
+        scene_ = s; fade_ = 1.f;
+        if (s != Scene::Playing && s != Scene::PickPlayers && multiOn_) { tracker_.setMultiplayer(false); multiOn_ = false; }
+    }
     void toast(const std::string& msg) { toast_ = msg; toastTime_ = 2.6f; }
 
     void drawToast(float dt) {
@@ -172,7 +184,7 @@ private:
             case VoiceCmd::PlayBalloon: startGame("balloon"); break;
             case VoiceCmd::PlayDodge:   startGame("dodge"); break;
             case VoiceCmd::PlayBowling: startGame("bowling"); break;
-            case VoiceCmd::PlayKeeper:  startGame("keeper"); break;
+            case VoiceCmd::PlayTableTennis: startGame("tabletennis"); break;
             case VoiceCmd::Fullscreen:  ToggleBorderlessWindowed(); break;
             case VoiceCmd::Calibrate:   startCalibration(); break;
             default: break;
@@ -196,11 +208,57 @@ private:
         if (it == games_.end()) { toast(T("Bu oyun yakında geliyor!", "This game is coming soon!")); return; }
         current_ = it->second.get();
         currentId_ = id;
+        // iki kisilik oynanabiliyorsa once oyuncu sayisini sor (cok kisilik model yuklu olmali)
+        if (current_->supportsTwoPlayers() && tracker_.multiplayerAvailable()) {
+            tracker_.setMultiplayer(true); multiOn_ = true;   // secim ekraninda kac kisi gorundugu yazilsin
+            go(Scene::PickPlayers);
+            return;
+        }
+        beginGame(1);
+    }
+    void beginGame(int players) {
+        players_ = players;
+        if (players == 1 && multiOn_) { tracker_.setMultiplayer(false); multiOn_ = false; }
+        current_->setPlayers(players);
         current_->reset();
         saved_ = false;
-        s_.lastGame = id;
+        s_.lastGame = currentId_;
         s_.save();
         go(Scene::Playing);
+    }
+
+    // 1 ya da 2 oyuncu secimi
+    void pickPlayers() {
+        background();
+        const GameInfo* gi = findGame(currentId_);
+        textCenter(f_.light, gi ? gi->title() : "", VW / 2.f, 70, 56, WHITE);
+        textCenter(f_.regular, T("Kaç kişi oynayacaksınız?", "How many players?"), VW / 2.f, 150, 26, { 170, 170, 180, 255 });
+        const float w = 360, h = 300, gap = 40, x0 = VW / 2.f - w - gap / 2;
+        for (int n = 1; n <= 2; ++n) {
+            Rectangle r = { x0 + (n - 1) * (w + gap), 220, w, h };
+            bool hover = ui_.hovered(r);
+            drawTile(f_, r, n == 1 ? accent_ : Color{ 40, 150, 210, 255 }, "", Icon::None, hover);
+            for (int k = 0; k < n; ++k) {   // oyuncu simgeleri
+                float cx = r.x + r.width / 2 + (n == 2 ? (k == 0 ? -60.f : 60.f) : 0.f);
+                DrawCircleV({ cx, r.y + 95 }, 34, WHITE);
+                DrawRectangleRounded({ cx - 46, r.y + 136, 92, 80 }, 0.6f, 10, WHITE);
+            }
+            textCenter(f_.bold, n == 1 ? T("1 Oyuncu", "1 Player") : T("2 Oyuncu", "2 Players"), r.x + r.width / 2, r.y + h - 66, 36, WHITE);
+            if (ui_.select(n == 1 ? "pp1" : "pp2", r)) beginGame(n);
+        }
+        Color ok = { 120, 220, 120, 255 }, dim = { 170, 170, 180, 255 };
+        std::string seen = playerCount_ >= 2 ? T("Kamerada 2 kişi görüyorum", "I can see 2 people")
+                         : playerCount_ == 1 ? T("Kamerada 1 kişi görüyorum: ikinci oyuncu kadraja girsin", "I can see 1 person: the second player should step in")
+                                             : T("Kimseyi göremiyorum", "I can't see anyone");
+        textCenter(f_.regular, seen, VW / 2.f, 545, 24, playerCount_ >= 2 ? ok : dim);
+        textCenter(f_.regular, T("İki kişi yan yana durun, kameradan biraz uzaklaşın", "Stand side by side, a bit further from the camera"), VW / 2.f, 581, 20, dim);
+        Rectangle back = { 40, 540, 200, 70 };
+        drawTile(f_, back, { 70, 70, 78, 255 }, "", Icon::None, ui_.hovered(back));
+        textCenter(f_.regular, T("Geri", "Back"), back.x + back.width / 2, back.y + 18, 26, WHITE);
+        if (ui_.select("pp_back", back) || IsKeyPressed(KEY_ESCAPE)) go(Scene::Dashboard);
+        if (IsKeyPressed(KEY_ONE)) beginGame(1);
+        if (IsKeyPressed(KEY_TWO)) beginGame(2);
+        statusBar();
     }
 
     // ---------------- ilk kurulum: renk ve maskot ----------------
@@ -253,7 +311,7 @@ private:
             int i = CharacterLibrary::get().indexOf(s_.avatarName);
             s_.avatar = i >= 0 ? AVATAR_COUNT + i : 0;
             if (i < 0) s_.avatarName.clear();
-        } else if (s_.avatar >= AVATAR_COUNT) s_.avatar = 0;
+        } else if (s_.avatar >= AVATAR_COUNT && s_.avatar != AVATAR_HUMAN) s_.avatar = 0;
     }
     void updateCharacters(float dt) {
         // Pencereye surukle-birak: karakter klasorunu iceri al
@@ -280,11 +338,97 @@ private:
         }
     }
 
+public:
+    // Ana cizimden once: menulerde gorunecek insan avatarinin 3D onizlemesi
+    void prerender() {
+        if (scene_ == Scene::Playing) return;
+        bool needed = scene_ == Scene::EditAvatar || scene_ == Scene::PickAvatar || s_.avatar == AVATAR_HUMAN;
+        if (!needed) return;
+        Skeleton norm = body_.valid ? body_ : Skeleton{};
+        AvatarPreview::get().setIdleAnim(scene_ == Scene::EditAvatar ? "Waving" : "Idle_A");
+        AvatarPreview::get().render(norm, time_, scene_ == Scene::EditAvatar ? editYaw_ : 0.f);
+    }
+private:
+
+    // ---------------- avatar editoru ----------------
+    void editAvatar() {
+        using namespace avatarcfg;
+        background();
+        text(f_.light, T("Avatarını oluştur", "Create your avatar"), 40, 26, 46, WHITE);
+        Config& C = player();
+        // sol: buyuk onizleme (yavasca saga sola doner)
+        editYaw_ = std::sin(time_ * 0.6f) * 0.45f;
+        DrawRectangleRounded({ 30, 96, 430, 560 }, 0.04f, 8, { 255, 255, 255, 18 });
+        DrawEllipse(245, 610, 140, 22, { 0, 0, 0, 70 });
+        AvatarPreview::get().drawFit({ 30, 90, 430, 560 });
+        // orta: kategoriler
+        static const char* catTr[] = { "Karakter", "Başlık", "Pelerin", "Boy" };
+        static const char* catEn[] = { "Character", "Headgear", "Cape", "Height" };
+        for (int i = 0; i < F_COUNT; ++i) {
+            Rectangle r = { 486, 96.f + i * 62, 210, 54 };
+            bool sel = i == editCat_, hover = ui_.hovered(r);
+            DrawRectangleRec(r, sel ? accent_ : hover ? Color{ 70, 70, 80, 255 } : Color{ 45, 45, 54, 255 });
+            text(f_.regular, currentLang() == LANG_EN ? catEn[i] : catTr[i], r.x + 14, r.y + 14, 24, WHITE);
+            if (ui_.select("cat" + std::to_string(i), r, 0.6f)) editCat_ = i;
+        }
+        const int f = std::clamp(editCat_, 0, F_COUNT - 1), n = optionCount(f);
+        const float ox = 720, oy = 96;
+        bool en = currentLang() == LANG_EN;
+        static const char* ynTr[] = { "Yok", "Var" };
+        static const char* ynEn[] = { "Off", "On" };
+        static const char* hTr[] = { "Tıknaz", "Orta", "Uzun" };
+        static const char* hEn[] = { "Short", "Medium", "Tall" };
+        for (int i = 0; i < n; ++i) {
+            Rectangle r = { ox + (i % 3) * 172, oy + (i / 3) * 124, 160, 112 };
+            bool sel = C.v[f] == i, hover = ui_.hovered(r);
+            DrawRectangleRec(r, sel ? accent_ : hover ? Color{ 80, 80, 90, 255 } : Color{ 55, 55, 64, 255 });
+            std::string name;
+            if (f == F_CHAR) { const auto& L = CharacterModels::list(); name = i < static_cast<int>(L.size()) ? (en ? L[i].en : L[i].tr) : "?"; }
+            else if (f == F_HEIGHT) name = en ? hEn[i] : hTr[i];
+            else name = en ? ynEn[i] : ynTr[i];
+            textCenter(f_.bold, name, r.x + r.width / 2, r.y + 40, 26, WHITE);
+            if (sel) DrawRectangleLinesEx({ r.x - 3, r.y - 3, r.width + 6, r.height + 6 }, 3, WHITE);
+            if (ui_.select("opt" + std::to_string(f) + "_" + std::to_string(i), r, 0.6f)) { C.v[f] = i; saveLook(); }
+        }
+        // alt: rastgele ve bitti
+        Rectangle rnd = { 720, 566, 250, 90 }, done = { 990, 566, 250, 90 };
+        drawTile(f_, rnd, { 70, 70, 80, 255 }, T("Rastgele", "Random"), Icon::Reset, ui_.hovered(rnd));
+        drawTile(f_, done, accent_, T("Bitti", "Done"), Icon::Play, ui_.hovered(done));
+        if (ui_.select("avatar_random", rnd)) { C.randomize(static_cast<unsigned>(time_ * 1000)); saveLook(); }
+        if (ui_.select("avatar_done", done)) {
+            s_.avatar = AVATAR_HUMAN; s_.avatarName.clear();
+            bool firstRun = !s_.setupDone;
+            s_.setupDone = true;
+            saveLook();
+            tab_ = firstRun ? Tab::Home : Tab::Settings;
+            go(Scene::Dashboard);
+            if (firstRun) toast(std::string(T("Hoş geldin ", "Welcome ")) + s_.name + "!");
+        }
+        statusBar();
+    }
+    // Belin alti gorunmuyorsa ya da titriyorsa: bacaklari kalcanin altinda duz, ayakta duran poza sabitle
+    static void lockLegs(Skeleton& b) {
+        if (b[HipCenter].state == TrackState::NotTracked || b[ShoulderCenter].state == TrackState::NotTracked) return;
+        float t = std::hypot(b[ShoulderCenter].x - b[HipCenter].x, b[ShoulderCenter].y - b[HipCenter].y);
+        if (t < 0.01f) return;
+        float hw = 0.12f * t;   // kalca genisligi (0-1 koordinatlarda yaklasik)
+        Joint hips[2] = { HipLeft, HipRight }, knees[2] = { KneeLeft, KneeRight }, ankles[2] = { AnkleLeft, AnkleRight }, feet[2] = { FootLeft, FootRight };
+        for (int s = 0; s < 2; ++s) {
+            float side = s == 0 ? -1.f : 1.f;
+            float x = b[HipCenter].x + side * hw, y = b[HipCenter].y;
+            b.joints[hips[s]] = { x, y, TrackState::Tracked };
+            b.joints[knees[s]] = { x, y + 0.75f * t, TrackState::Tracked };
+            b.joints[ankles[s]] = { x, y + 1.45f * t, TrackState::Tracked };
+            b.joints[feet[s]] = { x + side * 0.02f * t, y + 1.6f * t, TrackState::Tracked };
+        }
+    }
+    void saveLook() { s_.look = avatarcfg::player().save(); s_.save(); }
+
     void pickAvatar() {
         background();
         textCenter(f_.light, T("Maskotunu seç", "Choose your mascot"), VW / 2.f, 50, 56, WHITE);
         textCenter(f_.regular, T("Oyunlarda kamera görüntüsü yerine bu maskot olarak görüneceksin", "In games you'll appear as this mascot instead of the camera image"), VW / 2.f, 126, 24, { 170, 170, 180, 255 });
-        const int total = avatarCount(), perPage = 5;
+        const int total = avatarCount() + 1, perPage = 5;   // 0. kutu: kendi avatarin
         const int pages = (total + perPage - 1) / perPage;
         avatarPage_ = std::clamp(avatarPage_, 0, (std::max)(pages - 1, 0));
         const int first = avatarPage_ * perPage, k = (std::min)(perPage, total - first);
@@ -292,7 +436,7 @@ private:
         const float w = (std::min)(300.f, (VW - 160.f - k * gap) / (k + 1));
         const float x0 = (VW - ((k + 1) * w + k * gap)) / 2;
         for (int n = 0; n < k; ++n) {
-            int i = first + n;
+            int i = first + n == 0 ? AVATAR_HUMAN : first + n - 1;
             Rectangle r = { x0 + n * (w + gap), 180, w, h };
             bool hover = ui_.hovered(r);
             DrawRectangleRec(r, hover ? lighten(accent_, 0.1f) : ColorAlpha(accent_, 0.55f));
@@ -303,6 +447,11 @@ private:
             text(f_.bold, avatarName(i), r.x + 16, r.y + h - 80, 30, WHITE);
             text(f_.regular, avatarDesc(i), r.x + 16, r.y + h - 40, 18, { 225, 225, 230, 255 });
             if (hover || i == s_.avatar) DrawRectangleLinesEx({ r.x - 3, r.y - 3, w + 6, h + 6 }, 3, WHITE);
+            if (i == AVATAR_HUMAN) {   // kendi avatarin: duzenle
+                if (ui_.select("avatar_human", r)) go(Scene::EditAvatar);
+                text(f_.regular, T("Düzenlemek için seç", "Select to edit"), r.x + 16, r.y + 16, 16, { 230, 230, 240, 255 });
+                continue;
+            }
             if (ui_.select("avatar" + std::to_string(i), r)) {
                 s_.avatar = i;
                 s_.avatarName = i >= AVATAR_COUNT ? avatarName(i) : std::string();
@@ -439,7 +588,7 @@ private:
         text(f_.regular, T("ÖNE ÇIKANLAR", "FEATURED"), 1012, 168, 16, { 160, 160, 170, 255 });
         // Once yeni oyunlar (son eklenenler), sonra yakinda gelecekler; ana sayfada zaten gorunenler haric
         std::vector<const GameInfo*> feat;
-        for (const char* id : { "keeper", "bowling", "pose", "dodge", "balloon" }) {
+        for (const char* id : { "tabletennis", "bowling", "dodge", "balloon" }) {
             const GameInfo* g = findGame(id);
             if (!g || g == last || g == other) continue;
             feat.push_back(g);
@@ -497,6 +646,7 @@ private:
             { "set_phone", T("Telefon kamerası", "Phone camera"), Icon::Phone },
             { "set_lang", "Dil / Language", Icon::Globe },
             { "set_voice", std::string(T("Sesli komut: ", "Voice: ")) + (s_.voice ? T("Açık", "On") : T("Kapalı", "Off")), Icon::Mic },
+            { "set_upper", std::string(T("Sadece üst vücut: ", "Upper body only: ")) + (s_.upperOnly ? T("Açık", "On") : T("Kapalı", "Off")), Icon::Avatar },
             { "set_full", IsWindowFullscreen() || IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) ? T("Pencere modu", "Windowed") : T("Tam ekran", "Full screen"), Icon::Play },
             { "set_reset", T("Ayarları sıfırla", "Reset settings"), Icon::Reset },
             { "set_quit", T("Kapat", "Quit"), Icon::Power },
@@ -504,7 +654,7 @@ private:
         const int n = static_cast<int>(sizeof(items) / sizeof(items[0]));
         for (int i = 0; i < n; ++i) {
             Rectangle r = { 40 + (i % 4) * (w + gap), 176 + (i / 4) * (h + gap), w, h };
-            Color bg = i >= 9 ? Color{ 70, 70, 78, 255 } : accent_;
+            Color bg = i >= 10 ? Color{ 70, 70, 78, 255 } : accent_;
             drawTile(f_, r, bg, items[i].label, items[i].icon, ui_.hovered(r), 17);
             if (!ui_.select(items[i].id, r)) continue;
             switch (i) {
@@ -524,9 +674,15 @@ private:
                 s_.save();
                 if (!s_.voice) toast(T("Sesli komut kapatıldı", "Voice commands off"));
                 break;
-            case 8: ToggleBorderlessWindowed(); break;
-            case 9: confirmReset_ = true; break;
-            case 10: s_.save(); quit = true; break;
+            case 8:
+                s_.upperOnly = !s_.upperOnly;
+                s_.save();
+                toast(s_.upperOnly ? T("Bacaklar artık algılanmıyor (oturarak ya da yakından oynayabilirsin)", "Legs are no longer tracked (play seated or up close)")
+                                   : T("Tüm vücut algılanıyor", "Full body tracking"));
+                break;
+            case 9: ToggleBorderlessWindowed(); break;
+            case 10: confirmReset_ = true; break;
+            case 11: s_.save(); quit = true; break;
             }
         }
         // Bilgi (sagda)
@@ -542,7 +698,7 @@ private:
         info(466, "Dil / Language", s_.lang == LANG_EN ? "English" : "Türkçe");
         info(408, T("Kalibrasyon", "Calibration"), s_.calValid ? std::string(T("Sana özel", "Personal")) : std::string(T("Varsayılan", "Default")));
         info(524, T("Sesli komut", "Voice commands"), voiceState());
-        text(f_.regular, "Kinext 1.1", ix, 600, 18, { 120, 120, 130, 255 });
+        text(f_.regular, "Kinext 1.4", ix, 600, 18, { 120, 120, 130, 255 });
         text(f_.regular, T("Microsoft ile bağlantılı değildir", "Not affiliated with Microsoft"), ix, 624, 16, { 110, 110, 120, 255 });
     }
 
@@ -812,7 +968,7 @@ private:
     // ---------------- oyun ----------------
     void playing(float dt) {
         if (!current_) { go(Scene::Dashboard); return; }
-        GameContext ctx{ f_, ui_, accent_, s_.avatar, dt, body_, time_, s_.hand };
+        GameContext ctx{ f_, ui_, accent_, s_.avatar, dt, body_, time_, s_.hand, &body2_, players_ };
         GameAction a = current_->frame(ctx);
         if (current_->finished() && !saved_) { s_.save(); saved_ = true; }
         if (a == GameAction::Restart) { current_->reset(); saved_ = false; }
@@ -832,7 +988,9 @@ private:
     std::string currentId_;
     bool saved_ = false, confirmReset_ = false, escHandled_ = false;
     std::vector<std::string> cameraNames_;
-    Skeleton body_;
+    Skeleton body_, body2_;
+    int players_ = 1, playerCount_ = 0;
+    bool multiOn_ = false;
     Color accent_{};
     float time_ = 0, fade_ = 1.f, fps_ = 0, toastTime_ = 0;
     int camIndex_ = -1;
@@ -847,6 +1005,9 @@ private:
     Vector2 calTL_{}, calBR_{};
     std::string calMsg_;
     std::string backend_, toast_;
+    // avatar editoru
+    int editCat_ = 0;
+    float editYaw_ = 0;
     // kendi karakterleri
     float charScan_ = 0;
     int avatarPage_ = 0;
@@ -861,7 +1022,7 @@ int main() {
     ChangeDirectory(GetApplicationDirectory());
 
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT | FLAG_MSAA_4X_HINT);
-    InitWindow(VW, VH, "Kinext 1.1");
+    InitWindow(VW, VH, "Kinext 1.4");
     SetWindowMinSize(640, 360);
     SetTargetFPS(60);
     SetExitKey(KEY_NULL);   // ESC pencereyi kapatmasin, menude geri gitsin
@@ -880,7 +1041,10 @@ int main() {
         SetTextureFilter(logo, TEXTURE_FILTER_BILINEAR);
     }
     Ui::buildHandTexture();
-    RenderTexture2D target = LoadRenderTexture(VW, VH);
+    // Kenar yumusatma: sahne 2 kat cozunurlukte cizilip pencereye kucultulur (super ornekleme)
+    const float SS = 2.f;
+    r3d::superSample() = SS;
+    RenderTexture2D target = LoadRenderTexture(static_cast<int>(VW * SS), static_cast<int>(VH * SS));
     SetTextureFilter(target.texture, TEXTURE_FILTER_BILINEAR);
 
     Settings settings;
@@ -890,6 +1054,18 @@ int main() {
     std::string model = FileExists("models/movenet_thunder.onnx") ? "models/movenet_thunder.onnx" : "models/movenet_lightning.onnx";
     bool trackerOk = tracker.start(model, settings.camera);
     if (trackerOk && settings.usePhone && !settings.phoneUrl.empty()) tracker.selectPhone(settings.phoneUrl);   // son kullanilan telefon
+
+    // 3D karakter modelleri: pencere acilir acilmaz, cizimden once yukle
+    BeginDrawing();
+    ClearBackground({ 16, 16, 20, 255 });
+    {
+        float k = (std::min)(GetScreenWidth() / static_cast<float>(VW), GetScreenHeight() / static_cast<float>(VH));
+        const char* msg = settings.lang == LANG_EN ? "Loading..." : "Yükleniyor...";
+        Vector2 sz = MeasureTextEx(fonts.light, msg, 40 * k, 0);
+        DrawTextEx(fonts.light, msg, { (GetScreenWidth() - sz.x) / 2, (GetScreenHeight() - sz.y) / 2 }, 40 * k, 0, WHITE);
+    }
+    EndDrawing();
+    CharacterModels::get().preload();
 
     App app(fonts, settings, tracker, trackerOk, logo);
 
@@ -902,14 +1078,16 @@ int main() {
         SetMouseOffset(static_cast<int>(-ox), static_cast<int>(-oy));
         SetMouseScale(1 / scale, 1 / scale);
 
+        app.prerender();   // avatar onizlemesi kendi dokusuna (ana cizimden once)
         BeginTextureMode(target);
         ClearBackground(BLACK);
+        rlScalef(SS, SS, 1.f);   // 1280x720 sanal koordinatlar 2 kat dokuya
         app.frame((std::min)(GetFrameTime(), 0.1f));
         EndTextureMode();
 
         BeginDrawing();
         ClearBackground(BLACK);
-        DrawTexturePro(target.texture, { 0, 0, static_cast<float>(VW), -static_cast<float>(VH) },
+        DrawTexturePro(target.texture, { 0, 0, static_cast<float>(target.texture.width), -static_cast<float>(target.texture.height) },
                        { ox, oy, VW * scale, VH * scale }, { 0, 0 }, 0, WHITE);
         EndDrawing();
     }
