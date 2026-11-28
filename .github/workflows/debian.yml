@@ -36,7 +36,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /opt/deps
-          key: deps-debian12-opencv${{ env.OPENCV_VERSION }}-raylib${{ env.RAYLIB_VERSION }}-v1
+          key: deps-debian12-opencv${{ env.OPENCV_VERSION }}-raylib${{ env.RAYLIB_VERSION }}-v2
 
       - name: Build OpenCV (static, only what Kinext needs)
         if: steps.deps.outputs.cache-hit != 'true'
@@ -48,7 +48,7 @@ jobs:
             -DWITH_V4L=ON -DWITH_FFMPEG=OFF -DWITH_GSTREAMER=OFF -DWITH_GTK=OFF -DWITH_QT=OFF \
             -DWITH_IPP=OFF -DWITH_OPENCL=OFF -DWITH_ITT=OFF -DWITH_TIFF=OFF -DWITH_WEBP=OFF \
             -DWITH_OPENJPEG=OFF -DWITH_OPENEXR=OFF -DWITH_JASPER=OFF -DWITH_AVIF=OFF \
-            -DBUILD_JPEG=ON -DBUILD_PNG=ON -DBUILD_ZLIB=ON \
+            -DBUILD_JPEG=ON -DBUILD_PNG=ON -DBUILD_ZLIB=ON -DBUILD_PROTOBUF=OFF -DWITH_PROTOBUF=OFF -DWITH_FLATBUFFERS=OFF \
             -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_opencv_apps=OFF
           cmake --build /tmp/opencv-build
           cmake --install /tmp/opencv-build
