@@ -29,6 +29,18 @@ Updating from an earlier version keeps your settings and high scores.
 
 > **1.4 is a Demo Release.** It is a preview of the new features; expect rough edges, especially in two-player mode.
 
+### Debian / Ubuntu (beta)
+
+Download **kinext_1.4.0_amd64.deb** from the same Releases page and install it:
+
+```
+sudo apt install ./kinext_1.4.0_amd64.deb
+```
+
+Then start **Kinext** from the applications menu, or run `kinext` in a terminal. Works on Debian 12/13 and Ubuntu 24.04+ (64-bit, X11 or XWayland). Pose tracking runs on the CPU, and voice commands are Windows-only for now.
+
+### Windows
+
 **Requirements:** Windows 10/11 64-bit · a webcam or your phone's camera · a DirectX 12 GPU is recommended (tracking falls back to the CPU without one)
 
 Place the camera on top of the TV or at chest height and stand 2–3 m back so your whole body is visible. Raise your hand to get the cursor.
@@ -125,6 +137,18 @@ You don't need to install OpenCV or raylib yourself. Thanks to `vcpkg.json`, Vis
 2. Select the **Kinext - Windows x64** configuration and wait for CMake and vcpkg to finish
 3. Choose **kinext_dashboard.exe** as the startup item
 4. Build with **Ctrl+Shift+B**, run with ▶
+
+### Building on Linux
+
+The Debian package is built automatically by GitHub Actions (`.github/workflows/debian.yml`): it builds OpenCV and raylib as static libraries inside Debian 12, downloads ONNX Runtime and the pose models, and runs `packaging/linux/make_deb.sh`. Run it from the **Actions** tab, or publish a release and the `.deb` is attached to it.
+
+To build by hand, install OpenCV (core, imgproc, imgcodecs, highgui, videoio) and raylib 6.2, extract the `onnxruntime-linux-x64` release into `third_party/onnxruntime`, put the models into `models/`, then:
+
+```
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target kinext_dashboard
+cd build && ./kinext_dashboard
+```
 
 ### Building the installer
 

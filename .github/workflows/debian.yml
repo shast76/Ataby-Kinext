@@ -1,0 +1,100 @@
+# Kinext Debian package (.deb)
+# Built inside Debian 12 so the package also runs on Debian 12/13 and Ubuntu 24.04+.
+# Runs by hand (Actions -> Debian package -> Run workflow) and when a release is published;
+# for a release the .deb is attached to it automatically.
+name: Debian package
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+env:
+  ORT_VERSION: 1.20.1
+  OPENCV_VERSION: 4.10.0
+  RAYLIB_VERSION: "6.2"
+
+jobs:
+  deb:
+    runs-on: ubuntu-latest
+    container: debian:12
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential cmake ninja-build git curl ca-certificates \
+            pkg-config file dpkg-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            libgl1-mesa-dev libasound2-dev libv4l-dev
+
+      - uses: actions/checkout@v4
+
+      - name: Cache dependencies
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: /opt/deps
+          key: deps-debian12-opencv${{ env.OPENCV_VERSION }}-raylib${{ env.RAYLIB_VERSION }}-v1
+
+      - name: Build OpenCV (static, only what Kinext needs)
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 -b $OPENCV_VERSION https://github.com/opencv/opencv /tmp/opencv
+          cmake -S /tmp/opencv -B /tmp/opencv-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/opt/deps -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DBUILD_LIST=core,imgproc,imgcodecs,videoio,highgui \
+            -DWITH_V4L=ON -DWITH_FFMPEG=OFF -DWITH_GSTREAMER=OFF -DWITH_GTK=OFF -DWITH_QT=OFF \
+            -DWITH_IPP=OFF -DWITH_OPENCL=OFF -DWITH_ITT=OFF -DWITH_TIFF=OFF -DWITH_WEBP=OFF \
+            -DWITH_OPENJPEG=OFF -DWITH_OPENEXR=OFF -DWITH_JASPER=OFF -DWITH_AVIF=OFF \
+            -DBUILD_JPEG=ON -DBUILD_PNG=ON -DBUILD_ZLIB=ON \
+            -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_opencv_apps=OFF
+          cmake --build /tmp/opencv-build
+          cmake --install /tmp/opencv-build
+
+      - name: Build raylib (static)
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 -b $RAYLIB_VERSION https://github.com/raysan5/raylib /tmp/raylib
+          cmake -S /tmp/raylib -B /tmp/raylib-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/opt/deps -DBUILD_SHARED_LIBS=OFF -DBUILD_EXAMPLES=OFF \
+            -DPLATFORM=Desktop -DGLFW_BUILD_WAYLAND=OFF -DGLFW_BUILD_X11=ON
+          cmake --build /tmp/raylib-build
+          cmake --install /tmp/raylib-build
+
+      - name: Download ONNX Runtime and pose models
+        run: |
+          mkdir -p third_party models
+          curl -fL -o /tmp/ort.tgz https://github.com/microsoft/onnxruntime/releases/download/v$ORT_VERSION/onnxruntime-linux-x64-$ORT_VERSION.tgz
+          tar -xzf /tmp/ort.tgz -C third_party
+          mv third_party/onnxruntime-linux-x64-$ORT_VERSION third_party/onnxruntime
+          curl -fL -o models/movenet_lightning.onnx https://huggingface.co/Xenova/movenet-singlepose-lightning/resolve/main/onnx/model.onnx
+          curl -fL -o models/movenet_multipose.onnx https://huggingface.co/Xenova/movenet-multipose-lightning/resolve/main/onnx/model.onnx
+
+      - name: Build Kinext
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/opt/deps \
+            -DONNXRUNTIME_DIR=$PWD/third_party/onnxruntime
+          cmake --build build --target kinext_dashboard
+          file build/kinext_dashboard
+          ldd build/kinext_dashboard
+
+      - name: Make .deb
+        run: |
+          VERSION=$(grep -oP '"version":\s*"\K[^"]+' vcpkg.json)
+          sh packaging/linux/make_deb.sh build "$VERSION"
+          ls -la *.deb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kinext-deb
+          path: "*.deb"
+
+      - name: Attach to release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apt-get install -y --no-install-recommends gh || true
+          gh release upload "${{ github.event.release.tag_name }}" *.deb --clobber -R "${{ github.repository }}"

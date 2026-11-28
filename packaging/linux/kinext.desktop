@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Kinext
+GenericName=Motion games
+Comment=Kinect Sports-style motion games with a webcam
+Comment[tr]=Webcam ile Kinect Sports tarzi hareket oyunlari
+Exec=kinext
+Icon=kinext
+Terminal=false
+Categories=Game;SportsGame;
+Keywords=kinect;motion;webcam;bowling;table tennis;

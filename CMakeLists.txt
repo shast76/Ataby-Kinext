@@ -12,7 +12,7 @@ else()
     set(USE_DIRECTML OFF)
 endif()
 
-find_package(OpenCV REQUIRED COMPONENTS core imgproc highgui videoio)
+find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs highgui videoio)
 find_package(raylib CONFIG REQUIRED)
 find_package(Threads REQUIRED)
 
@@ -70,4 +70,12 @@ foreach(app kinext kinext_games kinext_dashboard)
     endif()
     add_custom_command(TARGET ${app} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/models $<TARGET_FILE_DIR:${app}>/models)
+    if(UNIX AND NOT APPLE)
+        # Linux: libonnxruntime.so programin yanindaki lib/ klasorunden yuklenir (Debian paketi de boyle kurar)
+        set_target_properties(${app} PROPERTIES BUILD_RPATH "$ORIGIN/lib" INSTALL_RPATH "$ORIGIN/lib")
+        get_filename_component(ORT_LIB_DIR ${ORT_LIB} DIRECTORY)
+        add_custom_command(TARGET ${app} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${app}>/lib
+            COMMAND sh -c "cp -P ${ORT_LIB_DIR}/libonnxruntime.so* $<TARGET_FILE_DIR:${app}>/lib/")
+    endif()
 endforeach()

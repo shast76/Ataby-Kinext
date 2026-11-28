@@ -42,5 +42,20 @@ std::vector<std::string> listCameras() {
     return names;
 }
 #else
-std::vector<std::string> listCameras() { return {}; }
+#include <fstream>
+#include <sys/stat.h>
+// Linux: /sys/class/video4linux/videoN/name (siradaki numara OpenCV'nin kamera numarasiyla ayni)
+std::vector<std::string> listCameras() {
+    std::vector<std::string> names;
+    for (int i = 0; i < 10; ++i) {
+        std::string dir = "/sys/class/video4linux/video" + std::to_string(i);
+        struct stat st {};
+        if (stat(dir.c_str(), &st) != 0) break;
+        std::ifstream f(dir + "/name");
+        std::string n;
+        std::getline(f, n);
+        names.push_back(n.empty() ? "Kamera " + std::to_string(i) : n);
+    }
+    return names;
+}
 #endif

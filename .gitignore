@@ -37,3 +37,6 @@ models/*.onnx
 dist/
 installer/Output/
 installer/redist/
+
+# Linux paketi
+*.deb

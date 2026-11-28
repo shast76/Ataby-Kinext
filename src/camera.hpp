@@ -99,7 +99,7 @@ private:
 #ifdef _WIN32
         return tryOpenApi(index, cv::CAP_MSMF) || tryOpenApi(index, cv::CAP_DSHOW);
 #else
-        return tryOpenApi(index, cv::CAP_ANY);
+        return tryOpenApi(index, cv::CAP_V4L2) || tryOpenApi(index, cv::CAP_ANY);
 #endif
     }
 
