@@ -26,7 +26,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends build-essential cmake ninja-build git curl ca-certificates \
-            pkg-config file dpkg-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            pkg-config file unzip dpkg-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
             libgl1-mesa-dev libasound2-dev libv4l-dev
 
       - uses: actions/checkout@v4
@@ -64,20 +64,13 @@ jobs:
           cmake --install /tmp/raylib-build
 
       - name: Download ONNX Runtime and pose models
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p third_party models
-          # Surumun Linux x64 paketini GitHub API'den bul (bulunamazsa en son surum)
-          API=https://api.github.com/repos/microsoft/onnxruntime/releases
-          URL=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$API/tags/v$ORT_VERSION" | grep -o '"browser_download_url": *"[^"]*onnxruntime-linux-x64-[0-9.]*\.tgz"' | head -1 | cut -d'"' -f4 || true)
-          if [ -z "$URL" ]; then
-            URL=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$API/latest" | grep -o '"browser_download_url": *"[^"]*onnxruntime-linux-x64-[0-9.]*\.tgz"' | head -1 | cut -d'"' -f4)
-          fi
-          echo "ONNX Runtime: $URL"
-          curl -fL -o /tmp/ort.tgz "$URL"
-          tar -xzf /tmp/ort.tgz -C third_party
-          mv third_party/onnxruntime-linux-x64-* third_party/onnxruntime
+          # NuGet paketi: basliklar (build/native/include) + Linux kutuphanesi (runtimes/linux-x64/native)
+          curl -fL -o /tmp/ort.zip https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime/$ORT_VERSION
+          mkdir -p third_party/onnxruntime
+          unzip -q /tmp/ort.zip -d third_party/onnxruntime
+          ls third_party/onnxruntime/runtimes/linux-x64/native
           curl -fL -o models/movenet_lightning.onnx https://huggingface.co/Xenova/movenet-singlepose-lightning/resolve/main/onnx/model.onnx
           curl -fL -o models/movenet_multipose.onnx https://huggingface.co/Xenova/movenet-multipose-lightning/resolve/main/onnx/model.onnx
 
@@ -86,6 +79,10 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/opt/deps \
             -DONNXRUNTIME_DIR=$PWD/third_party/onnxruntime
           cmake --build build --target kinext_dashboard
+          # NuGet paketinde sadece libonnxruntime.so var; program SONAME adiyla arar
+          S=$(objdump -p build/lib/libonnxruntime.so | awk '/SONAME/{print $2}')
+          [ -e "build/lib/$S" ] || ln -s libonnxruntime.so "build/lib/$S"
+          ls -la build/lib
           file build/kinext_dashboard
           ldd build/kinext_dashboard
 
