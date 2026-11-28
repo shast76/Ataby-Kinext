@@ -31,10 +31,10 @@ Updating from an earlier version keeps your settings and high scores.
 
 ### Debian / Ubuntu (beta)
 
-Download **kinext_1.4.0_amd64.deb** from the same Releases page and install it:
+Download **kinext-1.4-amd64.deb** from the same Releases page and install it:
 
 ```
-sudo apt install ./kinext_1.4.0_amd64.deb
+sudo apt install ./kinext-1.4-amd64.deb
 ```
 
 Then start **Kinext** from the applications menu, or run `kinext` in a terminal. Works on Debian 12/13 and Ubuntu 24.04+ (64-bit, X11 or XWayland). Pose tracking runs on the CPU, and voice commands are Windows-only for now.
