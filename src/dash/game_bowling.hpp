@@ -57,6 +57,7 @@ public:
         stateTime_ += dt;
         msgTime_ = (std::max)(0.f, msgTime_ - dt);
         const bool present = c.body.valid;
+        avatar_ = c.avatar;
         if (c.hand != 0 && hand_ != (c.hand == 1 ? 0 : 1)) chooseHand(c.hand == 1 ? 0 : 1);   // ayarlarda sabit el
         if (c.hand == 0 && handFromSettings_) { hand_ = -1; }
         handFromSettings_ = c.hand != 0;
@@ -104,7 +105,7 @@ public:
         r3d::beginScene(cam);
         drawAlley(c.accent, c.time);
         for (size_t i = 0; i < pins_.size(); ++i) if (!pins_[i].gone) drawPin(pins_[i], static_cast<int>(i));
-        if (state_ == State::Hold) drawBallAt(handPos(body), MatrixMultiply(MatrixRotateX(0.5f), MatrixRotateY(PI)), c.accent);
+        if (state_ == State::Hold) drawBallAt(handPos(body), holdRot(body), c.accent);
         if (state_ == State::Rolling || state_ == State::Settle) drawBall(c.accent);
         if (players_ == 2 && cur_ == 1) {   // 2. oyuncu farkli bir karakterle
             if (!drawCharacter3D(body, secondLook(), c.time)) drawAvatar3D(body, (c.avatar + 1) % AVATAR_COUNT, { 40, 150, 210, 255 }, camPos_);
@@ -238,9 +239,26 @@ private:
     // top makinesi secilen elin tarafinda (sol el: dunyada +x, ekranin solu)
     float machineX() const { return hand_ == 0 ? LANE_HW + 0.72f : -LANE_HW - 0.72f; }
 
+    // Tutulan topun merkezi: parmaklar deliklerde, top on kolun devaminda avucun icinde durur
+    // (el topun yuzeyinde; top elden kopuk gorunmez)
+    // El: cizilen karakterin eli (insan avatarinda modelin eli, 2. oyuncuda onun karakteri)
+    void heldHand(const Body3& b, Vector3& pos, Vector3& fore) const {
+        if (players_ == 2 && cur_ == 1) { CharLook l = secondLook(); avatarHand(b, AVATAR_HUMAN, holdHand_ ? HandRight : HandLeft, pos, fore, &l); }
+        else avatarHand(b, avatar_, holdHand_ ? HandRight : HandLeft, pos, fore);
+    }
+    Vector3 holdDir(const Body3& b) const { Vector3 p, f; heldHand(b, p, f); return f; }
     Vector3 handPos(const Body3& b) const {
-        Vector3 h = b[holdHand_ ? HandRight : HandLeft];
-        return { h.x, h.y - 0.06f, h.z + 0.05f };
+        Vector3 p, f; heldHand(b, p, f);
+        return Vector3Add(p, Vector3Scale(f, BALL_R * 0.8f));
+    }
+    // Delikler ele baksin: model "yukari"si on kolun tersine (ele dogru) doner
+    Matrix holdRot(const Body3& b) const {
+        Matrix base = MatrixMultiply(MatrixRotateX(0.5f), MatrixRotateY(PI));
+        Vector3 up = { 0, 1, 0 }, want = Vector3Negate(holdDir(b));
+        Vector3 axis = Vector3CrossProduct(up, want);
+        float s = Vector3Length(axis), cth = Vector3DotProduct(up, want);
+        if (s < 1e-4f) return cth > 0 ? base : MatrixMultiply(base, MatrixRotateX(PI));
+        return MatrixMultiply(base, MatrixRotate(Vector3Scale(axis, 1.f / s), std::atan2(s, cth)));
     }
 
     // --- fizik ---
@@ -636,6 +654,7 @@ private:
     int frame_ = 0, rollInFrame_ = 0, holdHand_ = 1, hand_ = -1;   // hand_: -1 secilmedi, 0 sol, 1 sag
     float chooseTime_[2] = {}, toastHand_ = 0;
     bool handFromSettings_ = false;
+    int avatar_ = AVATAR_HUMAN;
     bool over_ = false, nextRack_ = true, frameDone_ = false;
     std::string msg_;
     Color msgColor_ = WHITE;

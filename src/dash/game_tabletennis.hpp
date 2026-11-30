@@ -20,6 +20,7 @@ public:
         server_ = 0; servesLeft_ = 2; rally_ = 0; hist_.clear();
         playerX_ = 0; oppX_ = 0; oppHandOff_ = 0.45f; oppSwing_ = 0; hist2_.clear();
         camPos_ = { 0, 2.2f, -3.45f }; camTarget_ = { 0, 0.7f, 1.6f };
+        cam2Pos_ = { 0, 2.35f, 3.95f }; cam2Target_ = { 0, 0.7f, -1.3f };
         newPoint();
     }
     int score() const override { return me_; }
@@ -48,7 +49,9 @@ public:
         Vector3 root = { playerX_, 0, PLAYER_Z };
         Body3 body = present ? toWorld(c.body, root, { -1, 0, 0 }, { 0, 0, 1 }, 0.52f)
                              : idleBody3(root, { -1, 0, 0 }, { 0, 0, 1 }, c.time, 0.52f);
-        Grip grip = playerGrip(body);
+        // kol gercek uzunlugunda uzanir (gerekirse govde o yana kayar); raket cizilen ele bagli
+        body = reachArm(body, hand_ == 1, 0.2f);
+        Grip grip = handGrip(body, c.avatar, nullptr, hand_ == 1, { 0, 0, 1 }, racketTilt_);
         Vector3 racket = grip.center;
         trackRacket(c.time, racket);
 
@@ -62,7 +65,9 @@ public:
             }
             Vector3 r2 = { oppX_, 0, -PLAYER_Z };
             body2 = c.body2->valid ? toWorld(*c.body2, r2, { 1, 0, 0 }, { 0, 0, -1 }, 0.52f) : idleBody3(r2, { 1, 0, 0 }, { 0, 0, -1 }, c.time, 0.52f);
-            grip2 = armGrip(body2, true, { 0, 0, -1 }, -1.f);
+            body2 = reachArm(body2, true, -0.2f);
+            const CharLook l2 = oppLook();
+            grip2 = handGrip(body2, AVATAR_HUMAN, &l2, true, { 0, 0, -1 }, 0.f);
             hist2_.push_back({ c.time, grip2.center });
             while (hist2_.size() > 2 && c.time - hist2_.front().t > 0.12f) hist2_.pop_front();
         }
@@ -70,39 +75,37 @@ public:
         if (!over_ && (present || state_ != State::Serve)) update(c, dt, body, racket, two ? &grip2.center : nullptr);
         if (!two) moveOpponent(dt);
 
-        // kamera oyuncunun arkasinda, hafifce takip eder
-        // Kinect Sports gibi: kamera oyuncunun hemen arkasinda, basinin hemen ustunde; masa ekrani doldurur
-        Vector3 pos = { playerX_ * 0.85f, 2.2f, -3.45f }, tgt = { playerX_ * 0.3f, 0.7f, 1.6f };
-        if (two) { pos = { -4.4f, 2.3f, 0.f }; tgt = { 0.f, 0.85f, 0.f }; }   // yandan: iki oyuncu da gorunur, 1. solda
-        camPos_ = Vector3Lerp(camPos_, pos, (std::min)(1.f, dt * 4.f));
-        camTarget_ = Vector3Lerp(camTarget_, tgt, (std::min)(1.f, dt * 4.f));
+        // Kamera: oyuncunun hemen arkasinda, basinin ustunde (Kinect Sports gibi).
+        // Iki kisilik: ekran ikiye bolunur, her oyuncu kendi arkasindan bakar (1. sol, 2. sag)
+        auto follow = [&](Vector3& cp, Vector3& ct, Vector3 p, Vector3 t) {
+            cp = Vector3Lerp(cp, p, (std::min)(1.f, dt * 4.f));
+            ct = Vector3Lerp(ct, t, (std::min)(1.f, dt * 4.f));
+        };
+        if (two) {
+            follow(camPos_, camTarget_, { playerX_ * 0.85f, 2.35f, -3.95f }, { playerX_ * 0.3f, 0.7f, 1.3f });
+            follow(cam2Pos_, cam2Target_, { oppX_ * 0.85f, 2.35f, 3.95f }, { oppX_ * 0.3f, 0.7f, -1.3f });
+        } else {
+            follow(camPos_, camTarget_, { playerX_ * 0.85f, 2.2f, -3.45f }, { playerX_ * 0.3f, 0.7f, 1.6f });
+        }
 
         // ---------------- cizim ----------------
-        DrawRectangleGradientV(0, 0, VW, VH, { 70, 150, 230, 255 }, { 190, 230, 255, 255 });   // Frutiger gokyuzu
-        Camera3D cam{ camPos_, camTarget_, { 0, 1, 0 }, two ? 55.f : 62.f, CAMERA_PERSPECTIVE };
-        auto& L = r3d::light();
-        L.eye = camPos_; L.sun = Vector3Normalize({ -0.3f, 1.f, -0.4f }); L.fill = Vector3Normalize({ 0.6f, 0.5f, 0.6f });
-        L.ambient = 0.62f; L.sunK = 0.55f; L.fillK = 0.22f; L.specK = 0.5f; L.shininess = 28.f;
-        L.fogColor = { 190, 225, 250, 255 }; L.fogStart = 16.f; L.fogEnd = 45.f;
-
-        r3d::beginScene(cam);
-        drawArena(c.accent);
-        drawCrowd();
-        r3d::drawStatic(r3d::model("tt_table_tennis"), MatrixScale(1.f, TABLE_SY, 1.f), WHITE, 0.5f, tableCache_);
         Body3 ob = two ? body2 : opponentBody(c.time);
-        if (!drawCharacter3D(ob, oppLook(), c.time)) drawAvatar3D(ob, 1, { 220, 60, 60, 255 }, camPos_);
-        drawRacket(two ? grip2 : gripOf(ob, HandRight, ElbowRight, { 0, 0, -1 }, 0.f));
-        drawBall();
-        drawAvatarShadow(ob);
-        // oyuncu en son ve yari saydam: top ve rakip arkasinda gorunsun
-        L.alpha = two ? 1.f : 0.35f;
-        if (c.avatar == AVATAR_HUMAN) {   // sapka/kask masayi kapatmasin
-            CharLook me = playerCharLook(); me.headgear = false;
-            if (!drawCharacter3D(body, me, c.time)) drawAvatar3D(body, c.avatar, c.accent, camPos_);
-        } else drawAvatar3D(body, c.avatar, c.accent, camPos_);
-        L.alpha = 1.f;
-        drawRacket(grip);
-        r3d::endScene();
+        const CharLook ol = oppLook();
+        Grip og = two ? grip2 : handGrip(ob, AVATAR_HUMAN, &ol, true, { 0, 0, -1 }, 0.f);
+        if (two) {
+            const float hw = VW / 2.f;
+            drawView(c, { camPos_, camTarget_, { 0, 1, 0 }, 66.f, CAMERA_PERSPECTIVE }, { 0, 0, hw, (float)VH }, 0, body, grip, ob, og, true);
+            drawView(c, { cam2Pos_, cam2Target_, { 0, 1, 0 }, 66.f, CAMERA_PERSPECTIVE }, { hw, 0, hw, (float)VH }, 1, body, grip, ob, og, true);
+            DrawRectangle(VW / 2 - 3, 0, 6, VH, { 235, 245, 255, 230 });
+            DrawRectangle(VW / 2 - 1, 0, 2, VH, { 40, 120, 210, 255 });
+            for (int k = 0; k < 2; ++k) {
+                Rectangle tag = { k == 0 ? 14.f : hw + 14.f, VH - 62.f, 70, 48 };
+                DrawRectangleRounded(tag, 0.4f, 8, k == 0 ? Color{ 230, 170, 30, 230 } : Color{ 40, 140, 230, 230 });
+                textCenter(c.fonts.bold, k == 0 ? "P1" : "P2", tag.x + tag.width / 2, tag.y + 6, 34, WHITE);
+            }
+        } else {
+            drawView(c, { camPos_, camTarget_, { 0, 1, 0 }, 62.f, CAMERA_PERSPECTIVE }, { 0, 0, (float)VW, (float)VH }, 0, body, grip, ob, og, false);
+        }
 
         // ---------------- arayuz ----------------
         drawScore(c);
@@ -115,15 +118,16 @@ public:
         }
         else if (!present && !over_) waitingForPlayer(c);
         else if (two && !over_ && state_ == State::Serve && stateTime_ > 0.6f)
-            hint = server_ == 0 ? T("Servis 1. oyuncuda: raketi topa vur!", "Player 1 serves: hit the ball!") : T("Servis 2. oyuncuda: raketi topa vur!", "Player 2 serves: hit the ball!");
+            hint = T("Servis sende: raketi topa vur!", "Your serve: hit the ball!");
         else if (!over_ && state_ == State::Serve && server_ == 0 && stateTime_ > 0.6f)
             hint = T("Servis sende: raketi topa vur!", "Your serve: swing the paddle at the ball!");
         else if (!over_ && me_ + opp_ == 0 && state_ == State::Rally && toPlayer_)
             hint = T("Raketi topun önüne getir, savur!", "Put your paddle in front of the ball and swing!");
         if (!hint.empty()) {
-            float w = textWidth(c.fonts.regular, hint, 30) + 60;
-            DrawRectangleRounded({ VW / 2.f - w / 2, VH - 92.f, w, 56 }, 0.5f, 12, { 0, 0, 0, 150 });
-            textCenter(c.fonts.regular, hint, VW / 2.f, VH - 80.f, 30, WHITE);
+            const float cx = two ? (server_ == 0 ? VW * 0.25f : VW * 0.75f) : VW / 2.f, fs = two ? 24.f : 30.f;
+            float w = (std::min)(textWidth(c.fonts.regular, hint, fs) + 50, two ? VW / 2.f - 20 : (float)VW);
+            DrawRectangleRounded({ cx - w / 2, VH - 92.f, w, 56 }, 0.5f, 12, { 0, 0, 0, 150 });
+            textCenter(c.fonts.regular, hint, cx, VH - 78.f, fs, WHITE);
         }
         if (msgTime_ > 0) {
             float a = (std::min)(1.f, msgTime_ * 3.f), pop = 1.f + (std::max)(0.f, msgTime_ - 1.0f) * 1.5f;
@@ -346,10 +350,19 @@ private:
     struct Grip { Vector3 hand, dir, face, center; };
     static constexpr float RACKET_S = 1.35f;
     static Grip gripOf(const Body3& b, Joint handJ, Joint elbowJ, Vector3 toNet, float tilt) {
-        Grip g;
-        g.hand = b[handJ];
         Vector3 fore = Vector3Subtract(b[handJ], b[elbowJ]);
         fore = Vector3Length(fore) < 1e-3f ? Vector3{ 0, 1, 0 } : Vector3Normalize(fore);
+        return gripAt(b[handJ], fore, toNet, tilt);
+    }
+    // Cizilen elin icinde: insan avatarinda karakter modelinin eli, digerlerinde iskeletin eli
+    static Grip handGrip(const Body3& b, int avatar, const CharLook* look, bool right, Vector3 toNet, float tilt) {
+        Vector3 hand, fore;
+        avatarHand(b, avatar, right ? HandRight : HandLeft, hand, fore, look);
+        return gripAt(hand, fore, toNet, tilt);
+    }
+    static Grip gripAt(Vector3 hand, Vector3 fore, Vector3 toNet, float tilt) {
+        Grip g;
+        g.hand = hand;
         Vector3 dir = Vector3Normalize(Vector3Add(fore, { 0, 0.9f, 0 }));
         dir = Vector3RotateByAxisAngle(dir, toNet, tilt);
         Vector3 face = Vector3Subtract(toNet, Vector3Scale(dir, Vector3DotProduct(toNet, dir)));
@@ -358,27 +371,82 @@ private:
         g.center = Vector3Add(g.hand, Vector3Scale(dir, 0.17f * RACKET_S));
         return g;
     }
-    // Kamerada el kucuk bir alanda gezer: omuza gore uzaklik buyutulur, masanin tamamina yetisirsin
-    Grip playerGrip(const Body3& b) const {
-        Joint hj = hand_ ? HandRight : HandLeft, ej = hand_ ? ElbowRight : ElbowLeft, wj = hand_ ? WristRight : WristLeft;
-        Vector3 sh = b[hand_ ? ShoulderRight : ShoulderLeft];
+    // Kamerada el kucuk bir alanda gezer: hedef, omuza gore buyutulmus el konumudur (masanin tamamina
+    // yetisirsin). Kol yine de gercek uzunlugunda kalir: hedef kolun yetisemeyecegi kadar uzaksa govde o
+    // yana kayar (adim atar gibi), el hedefe ulasir. Boylece raket her zaman cizilen elin icindedir.
+    static Body3 reachArm(const Body3& b, bool right, float dz) {
+        const Joint sj = right ? ShoulderRight : ShoulderLeft, ej = right ? ElbowRight : ElbowLeft,
+                    wj = right ? WristRight : WristLeft, hj = right ? HandRight : HandLeft;
         Body3 a = b;
-        for (Joint j : { hj, ej, wj }) {
-            Vector3 d = Vector3Subtract(b[j], sh);
-            a.j[j] = { sh.x + d.x * 1.45f, sh.y + d.y * 1.3f, b[j].z + 0.2f };
+        Vector3 sh = b[sj], d = Vector3Subtract(b[hj], sh);
+        Vector3 target = { sh.x + d.x * 1.45f, sh.y + d.y * 1.3f, b[hj].z + dz };
+        const float l1 = Vector3Distance(b[sj], b[ej]), lw = Vector3Distance(b[ej], b[wj]), lh = Vector3Distance(b[wj], b[hj]);
+        const float l2 = lw + lh, reach = (l1 + l2) * 0.97f;
+        if (l1 < 1e-3f || l2 < 1e-3f) return a;
+        // yetisilemeyen kisim: yatayda govdeyi kaydir
+        Vector3 to = Vector3Subtract(target, sh);
+        float D = Vector3Length(to);
+        if (D > reach) {
+            Vector3 reachable = Vector3Add(sh, Vector3Scale(to, reach / D));
+            Vector3 shift = { target.x - reachable.x, 0, 0 };
+            for (auto& p : a.j) p = Vector3Add(p, shift);
+            sh = a[sj];
+            to = Vector3Subtract(target, sh);
+            D = Vector3Length(to);
+            if (D > reach) { to = Vector3Scale(to, reach / D); D = reach; }
         }
-        return gripOf(a, hj, ej, { 0, 0, 1 }, racketTilt_);
+        if (D < 1e-3f) return a;
+        // iki kemikli IK: dirsek, kolun mevcut bukulme yonunde kalir
+        Vector3 n = Vector3Scale(to, 1.f / D);
+        Vector3 bend = Vector3Subtract(a[ej], sh);
+        bend = Vector3Subtract(bend, Vector3Scale(n, Vector3DotProduct(bend, n)));
+        if (Vector3Length(bend) < 1e-3f) bend = Vector3Subtract({ 0, -1, 0 }, Vector3Scale(n, -n.y));
+        if (Vector3Length(bend) < 1e-3f) bend = { 0, 0, -1 };
+        bend = Vector3Normalize(bend);
+        float along = (l1 * l1 - l2 * l2 + D * D) / (2 * D);
+        float h = std::sqrt((std::max)(0.f, l1 * l1 - along * along));
+        Vector3 elbow = Vector3Add(Vector3Add(sh, Vector3Scale(n, along)), Vector3Scale(bend, h));
+        Vector3 hand = Vector3Add(sh, to);
+        a.j[ej] = elbow;
+        a.j[wj] = Vector3Lerp(elbow, hand, lw / l2);
+        a.j[hj] = hand;
+        return a;
     }
-    // 2. oyuncu icin: sag kol, omuza gore buyutulmus uzanma (1. oyuncuyla ayni his)
-    static Grip armGrip(const Body3& b, bool right, Vector3 toNet, float zSign) {
-        Joint hj = right ? HandRight : HandLeft, ej = right ? ElbowRight : ElbowLeft, wj = right ? WristRight : WristLeft;
-        Vector3 sh = b[right ? ShoulderRight : ShoulderLeft];
-        Body3 a = b;
-        for (Joint j : { hj, ej, wj }) {
-            Vector3 d = Vector3Subtract(b[j], sh);
-            a.j[j] = { sh.x + d.x * 1.45f, sh.y + d.y * 1.3f, b[j].z + 0.2f * zSign };
-        }
-        return gripOf(a, hj, ej, toNet, 0.f);
+
+    // Bir bakis acisindan tum sahne. own: bu ekranin oyuncusu (0 ya da 1); kendisi yari saydam cizilir
+    void drawView(GameContext& c, Camera3D cam, Rectangle vp, int own, const Body3& body, const Grip& grip,
+                  const Body3& ob, const Grip& og, bool split) {
+        DrawRectangleGradientV((int)vp.x, (int)vp.y, (int)vp.width, (int)vp.height, { 70, 150, 230, 255 }, { 190, 230, 255, 255 });   // Frutiger gokyuzu
+        auto& L = r3d::light();
+        L.eye = cam.position; L.sun = Vector3Normalize({ -0.3f, 1.f, -0.4f }); L.fill = Vector3Normalize({ 0.6f, 0.5f, 0.6f });
+        L.ambient = 0.62f; L.sunK = 0.55f; L.fillK = 0.22f; L.specK = 0.5f; L.shininess = 28.f;
+        L.fogColor = { 190, 225, 250, 255 }; L.fogStart = 16.f; L.fogEnd = 45.f;
+        if (split) r3d::beginSceneViewport(cam, vp.x, vp.y, vp.width, vp.height);
+        else r3d::beginScene(cam);
+        drawArena(c.accent);
+        drawCrowd();
+        r3d::drawStatic(r3d::model("tt_table_tennis"), MatrixScale(1.f, TABLE_SY, 1.f), WHITE, 0.5f, tableCache_[own]);
+        drawBall();
+        // once karsidaki oyuncu (opak), en son bu ekranin oyuncusu yari saydam: top ve rakip arkasinda gorunsun
+        auto drawP1 = [&](float alpha) {
+            r3d::light().alpha = alpha;
+            if (c.avatar == AVATAR_HUMAN) {   // sapka/kask masayi kapatmasin
+                CharLook me = playerCharLook(); me.headgear = false;
+                if (!drawCharacter3D(body, me, c.time)) drawAvatar3D(body, c.avatar, c.accent, cam.position);
+            } else drawAvatar3D(body, c.avatar, c.accent, cam.position);
+            r3d::light().alpha = 1.f;
+            drawRacket(grip);
+        };
+        auto drawP2 = [&](float alpha) {
+            r3d::light().alpha = alpha;
+            if (!drawCharacter3D(ob, oppLook(), c.time)) drawAvatar3D(ob, 1, { 220, 60, 60, 255 }, cam.position);
+            r3d::light().alpha = 1.f;
+            drawRacket(og);
+        };
+        if (own == 0) { drawP2(1.f); drawAvatarShadow(ob); drawAvatarShadow(body); drawP1(0.35f); }
+        else { drawP1(1.f); drawAvatarShadow(body); drawAvatarShadow(ob); drawP2(0.35f); }
+        if (split) r3d::endSceneViewport();
+        else r3d::endScene();
     }
     Vector3 vel2() const {
         if (hist2_.size() < 2) return {};
@@ -436,6 +504,12 @@ private:
                 Color col = i % 2 ? accent : Color{ 235, 245, 255, 255 };
                 r3d::cube({ sx * 4.8f, 0.3f, -3.4f + i * 1.15f }, { 0.08f, 0.6f, 1.1f }, col, 0, 0.8f);
             }
+        if (players_ == 2) {   // iki kisilik: 2. oyuncu 1. oyuncunun tarafina bakar, orasi da dolu olsun
+            for (int i = -4; i < 4; ++i)
+                r3d::cube({ i * 1.1f + 0.55f, 0.3f, -4.3f }, { 1.05f, 0.6f, 0.08f }, i % 2 ? accent : Color{ 235, 245, 255, 255 }, 0, 0.8f);
+            for (int row = 0; row < 6; ++row)
+                r3d::cube({ 0, 0.25f + row * 0.5f, -7.f - row * 1.f }, { 16.f, 0.5f, 1.f }, row % 2 ? Color{ 200, 225, 245, 255 } : Color{ 215, 235, 250, 255 }, 0, 0.4f);
+        }
         // tribun basamaklari
         for (int row = 0; row < 6; ++row) {
             Color st = row % 2 ? Color{ 200, 225, 245, 255 } : Color{ 215, 235, 250, 255 };
@@ -446,7 +520,7 @@ private:
 
     void drawCrowd() {
         if (!r3d::hasModel("crowd_body")) return;
-        struct Fan { Vector3 p; float yaw, phase, size; Color col; std::vector<Color> cb, cl, cr; };
+        struct Fan { Vector3 p; float yaw, phase, size; Color col; std::vector<Color> cb, cl, cr; bool back = false; };
         static std::vector<Fan> fans;
         if (fans.empty()) {
             static const Color aero[] = { { 40, 200, 240, 255 }, { 120, 220, 70, 255 }, { 90, 160, 255, 255 }, { 225, 240, 252, 255 },
@@ -457,6 +531,8 @@ private:
                 float y = 0.5f + row * 0.5f;
                 for (int i = 0; i < 16; ++i)   // rakibin arkasi
                     if (U(r) > 0.2f) fans.push_back({ { -7.5f + (i + 0.3f + 0.4f * U(r)) * (15.f / 16.f), y, 8.5f + row * 1.f }, PI / 2, U(r) * 6.28f, 0, aero[r() % 8] });
+                for (int i = 0; i < 16; ++i)   // 1. oyuncunun arkasi (sadece iki kisilikte gorunur)
+                    if (U(r) > 0.2f) { fans.push_back({ { -7.5f + (i + 0.3f + 0.4f * U(r)) * (15.f / 16.f), y, -7.f - row * 1.f }, -PI / 2, U(r) * 6.28f, 0, aero[r() % 8] }); fans.back().back = true; }
                 for (int s = -1; s <= 1; s += 2)
                     for (int i = 0; i < 10; ++i)   // yanlar
                         if (U(r) > 0.25f) fans.push_back({ { s * (6.2f + row * 1.f), y, -3.5f + (i + 0.3f + 0.4f * U(r)) * 1.1f }, s < 0 ? 0.f : PI, U(r) * 6.28f, 0, aero[r() % 8] });
@@ -471,6 +547,7 @@ private:
         // ralli uzadikca seyirci heyecanlanir: bas sallar
         const float tense = std::clamp(rally_ / 8.f, 0.f, 1.f) * (state_ == State::Rally ? 1.f : 0.f);
         for (const auto& f : fans) {
+            if (f.back && players_ != 2) continue;
             float ph = t * (ex > 0 ? 9.f : 2.f) + f.phase;
             float hop = ex * std::fabs(std::sin(ph)) * 0.35f + (1 - ex) * 0.02f * std::sin(ph);
             float sway = (1 - ex) * (0.1f + 0.1f * tense) * std::sin(t * (1.3f + tense * 3.f) + f.phase);
@@ -510,10 +587,10 @@ private:
     int me_ = 0, opp_ = 0, server_ = 0, servesLeft_ = 2, rally_ = 0, bounced_ = 0, hand_ = 1;
     bool over_ = false, won_ = false, toPlayer_ = false, hitThisWay_ = false, lastSmash_ = false;
     float playerX_ = 0, oppX_ = 0, oppHandOff_ = 0.45f, oppSwing_ = 0, racketTilt_ = 0, shotPower_ = 0;
-    Vector3 ball_{}, vel_{}, camPos_{}, camTarget_{};
+    Vector3 ball_{}, vel_{}, camPos_{}, camTarget_{}, cam2Pos_{}, cam2Target_{};
     std::deque<Sample> hist_, hist2_;
     int players_ = 1;
-    r3d::Baked tableCache_;
+    r3d::Baked tableCache_[2];   // her bakis acisinin kendi isik onbellegi
     std::deque<Vector3> trail_;
     std::string msg_;
     Color msgColor_ = WHITE;

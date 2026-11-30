@@ -328,6 +328,37 @@ inline void beginScene(const Camera3D& cam) { BeginMode3D(cam); rlDisableBackfac
 // Kenar yumusatma icin sahne 2 kat cozunurlukte cizilir; 2D cizimler bu olcekle buyutulur
 inline float& superSample() { static float s = 1.f; return s; }
 
+// Bolunmus ekran: sahneyi sanal ekranin bir dikdortgenine (1280x720 koordinatlarinda) cizer.
+// Kendi izdusumunu kurar (en-boy orani dikdortgene gore), sonra tam ekrana geri doner.
+inline void beginSceneViewport(const Camera3D& cam, float x, float y, float w, float h) {
+    rlDrawRenderBatchActive();
+    const float ss = superSample();
+    rlViewport(static_cast<int>(x * ss), static_cast<int>((720.f - y - h) * ss), static_cast<int>(w * ss), static_cast<int>(h * ss));
+    rlMatrixMode(RL_PROJECTION);
+    rlPushMatrix();
+    rlLoadIdentity();
+    const double top = RL_CULL_DISTANCE_NEAR * std::tan(cam.fovy * 0.5 * DEG2RAD), right = top * (w / h);
+    rlFrustum(-right, right, -top, top, RL_CULL_DISTANCE_NEAR, RL_CULL_DISTANCE_FAR);
+    rlMatrixMode(RL_MODELVIEW);
+    rlLoadIdentity();
+    Matrix view = MatrixLookAt(cam.position, cam.target, cam.up);
+    rlMultMatrixf(MatrixToFloat(view));
+    rlEnableDepthTest();
+    rlDisableBackfaceCulling();
+}
+inline void endSceneViewport() {
+    rlDrawRenderBatchActive();
+    rlEnableBackfaceCulling();
+    rlMatrixMode(RL_PROJECTION);
+    rlPopMatrix();
+    rlMatrixMode(RL_MODELVIEW);
+    rlLoadIdentity();
+    const float ss = superSample();
+    rlViewport(0, 0, static_cast<int>(1280 * ss), static_cast<int>(720 * ss));
+    rlDisableDepthTest();
+    if (ss != 1.f) rlScalef(ss, ss, 1.f);
+}
+
 inline void endScene() {
     rlEnableBackfaceCulling(); EndMode3D();
     if (superSample() != 1.f) rlScalef(superSample(), superSample(), 1.f);   // EndMode3D 2D olcegini sifirlar

@@ -2,10 +2,10 @@
 setlocal enabledelayedexpansion
 chcp 65001 >nul
 rem ============================================================================
-rem  Kinext 1.4 - kurulum sihirbazi olusturucu
+rem  Kinext 1.4.5 - kurulum sihirbazi olusturucu
 rem  1) Visual Studio'da kinext_dashboard.exe'yi Release olarak derleyin
 rem  2) Inno Setup 6 ya da 7'yi kurun: https://jrsoftware.org/isdl.php
-rem  3) Bu dosyaya cift tiklayin. Sonuc: installer\Output\Kinext-1.4-Setup.exe
+rem  3) Bu dosyaya cift tiklayin. Sonuc: installer\Output\Kinext-1.4.5-Setup.exe
 rem ============================================================================
 
 set "ROOT=%~dp0.."
@@ -84,7 +84,7 @@ if not "!ERR!"=="0" (
 )
 
 echo.
-echo  TAMAM: %HERE%Output\Kinext-1.4-Setup.exe
+echo  TAMAM: %HERE%Output\Kinext-1.4.5-Setup.exe
 echo.
 explorer "%HERE%Output"
 pause

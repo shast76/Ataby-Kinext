@@ -23,18 +23,18 @@ Kinext tracks your whole body with a webcam (or your phone's camera), turns it i
 
 ## Download
 
-Get **Kinext-1.4-Setup.exe** from the [Releases](https://github.com/shast76/Ataby-Kinext/releases) page and run it.
+Get **Kinext-1.4.5-Setup.exe** from the [Releases](https://github.com/shast76/Ataby-Kinext/releases) page and run it.
 The installer includes everything: the pose models, all libraries and the Visual C++ runtime.
 Updating from an earlier version keeps your settings and high scores.
 
-> **1.4 is a Demo Release.** It is a preview of the new features; expect rough edges, especially in two-player mode.
+> **1.4.5 is a Demo Release.** It is a preview of the new features; expect rough edges, especially in two-player mode.
 
 ### Debian / Ubuntu (beta)
 
-Download **kinext-1.4-amd64.deb** from the same Releases page and install it:
+Download **kinext_1.4.5_amd64.deb** from the same Releases page and install it:
 
 ```
-sudo apt install ./kinext-1.4-amd64.deb
+sudo apt install ./kinext_1.4.5_amd64.deb
 ```
 
 Then start **Kinext** from the applications menu, or run `kinext` in a terminal. Works on Debian 12/13 and Ubuntu 24.04+ (64-bit, X11 or XWayland). Pose tracking runs on the CPU, and voice commands are Windows-only for now.
@@ -44,6 +44,12 @@ Then start **Kinext** from the applications menu, or run `kinext` in a terminal.
 **Requirements:** Windows 10/11 64-bit · a webcam or your phone's camera · a DirectX 12 GPU is recommended (tracking falls back to the CPU without one)
 
 Place the camera on top of the TV or at chest height and stand 2–3 m back so your whole body is visible. Raise your hand to get the cursor.
+
+## What's new in 1.4.5 (Demo Release)
+
+- **Spread your arms to join:** a game starts once you hold your arms out to the sides for a moment.
+- **Split-screen Table Tennis** for two players, each seen from behind their own character.
+- The paddle and the bowling ball now stay in your character's hand.
 
 ## What's new in 1.4 (Demo Release)
 
@@ -154,7 +160,7 @@ cd build && ./kinext_dashboard
 
 1. Install [Inno Setup](https://jrsoftware.org/isdl.php) 6 or 7
 2. Build `kinext_dashboard.exe` in Release
-3. Run `installer\build_installer.bat`. The result is `installer\Output\Kinext-1.4-Setup.exe`.
+3. Run `installer\build_installer.bat`. The result is `installer\Output\Kinext-1.4.5-Setup.exe`.
 
 ### Keys
 

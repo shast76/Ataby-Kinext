@@ -440,3 +440,33 @@ inline bool drawCharacter3D(const Body3& body, const CharLook& look, float time,
     char3d::drawSkinned(*c, pose, W, look);
     return true;
 }
+
+// Karakter modelinin bir elinin dunyadaki yeri ve on kol yonu (drawCharacter3D ile ayni poz).
+// Model kollari oyuncunun iskeletinden kisa/uzun olabilir: raket ve top bu noktaya baglanir ki
+// cizilen elin icinde dursun. handJ: oyuncunun eli (HandLeft / HandRight).
+inline bool characterHand(const Body3& body, const CharLook& look, Joint handJ, Vector3& pos, Vector3& fore) {
+    if (!body.valid) return false;
+    CharModel* c = CharacterModels::get().model(look.character);
+    if (!c || !c->ok) return false;
+    static std::vector<Transform> pose;
+    const float yaw = std::atan2(body.fwd.x, body.fwd.z);
+    char3d::poseFromBody(*c, body, yaw, pose);
+    char3d::stretch(*c, pose, look.height);
+    float s = 1;
+    Matrix W = char3d::placement(*c, pose, body[HipCenter], yaw, (std::max)(0.8f, body[Head].y + body.torso * 0.35f), s);
+    // oyuncunun bu eli modelin hangi koluna denk geliyor (poseFromBody ile ayni kural)
+    Vector3 modelLeftWorld = Vector3RotateByQuaternion({ 1, 0, 0 }, QuaternionFromAxisAngle({ 0, 1, 0 }, yaw));
+    bool same = Vector3DotProduct(Vector3Subtract(body[ShoulderLeft], body[ShoulderRight]), modelLeftWorld) > 0;
+    bool modelLeft = (handJ == HandLeft) == same;
+    const char* sfx = modelLeft ? ".l" : ".r";
+    int slot = c->bone(char3d::strdupName("handslot", sfx)), hand = c->bone(char3d::strdupName("hand", sfx));
+    int wr = c->bone(char3d::strdupName("wrist", sfx)), la = c->bone(char3d::strdupName("lowerarm", sfx));
+    if (wr < 0 || la < 0) return false;
+    auto world = [&](int b) { return Vector3Transform(pose[b].translation, W); };
+    Vector3 w = world(wr), f = Vector3Subtract(w, world(la));
+    if (Vector3Length(f) < 1e-5f) return false;
+    fore = Vector3Normalize(f);
+    pos = slot >= 0 ? world(slot) : hand >= 0 ? world(hand) : w;
+    return true;
+}
+

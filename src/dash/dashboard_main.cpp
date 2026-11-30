@@ -221,6 +221,7 @@ private:
         if (players == 1 && multiOn_) { tracker_.setMultiplayer(false); multiOn_ = false; }
         current_->setPlayers(players);
         current_->reset();
+        resetEngage();
         saved_ = false;
         s_.lastGame = currentId_;
         s_.save();
@@ -698,7 +699,7 @@ private:
         info(466, "Dil / Language", s_.lang == LANG_EN ? "English" : "Türkçe");
         info(408, T("Kalibrasyon", "Calibration"), s_.calValid ? std::string(T("Sana özel", "Personal")) : std::string(T("Varsayılan", "Default")));
         info(524, T("Sesli komut", "Voice commands"), voiceState());
-        text(f_.regular, "Kinext 1.4", ix, 600, 18, { 120, 120, 130, 255 });
+        text(f_.regular, "Kinext 1.4.5", ix, 600, 18, { 120, 120, 130, 255 });
         text(f_.regular, T("Microsoft ile bağlantılı değildir", "Not affiliated with Microsoft"), ix, 624, 16, { 110, 110, 120, 255 });
     }
 
@@ -966,10 +967,86 @@ private:
     static std::string MjpegLabel(const std::string& in) { return in.empty() ? "-" : in; }
 
     // ---------------- oyun ----------------
+    // Oyuna katilma: kamerada biri gorunse bile oyun, o kisi kollarini yana acip (T pozu)
+    // bir an tutana kadar onu oyuncu saymaz. Oyuncu kameradan uzun sure cikarsa tekrar istenir.
+    static bool isTPose(const Skeleton& s) {
+        const auto& j = s.joints;
+        for (Joint k : { ShoulderLeft, ShoulderRight, ElbowLeft, ElbowRight, WristLeft, WristRight })
+            if (j[k].state == TrackState::NotTracked) return false;
+        const float sw = std::fabs(j[ShoulderLeft].x - j[ShoulderRight].x);
+        if (sw < 0.02f) return false;
+        float torso = std::fabs(j[ShoulderCenter].y - j[HipCenter].y);
+        if (torso < 0.05f) torso = sw * 1.4f;
+        auto arm = [&](Joint sh, Joint el, Joint wr, Joint other) {
+            const float out = j[sh].x > j[other].x ? 1.f : -1.f;   // omzun disari yonu
+            const float wx = (j[wr].x - j[sh].x) * out, wy = std::fabs(j[wr].y - j[sh].y);
+            const float ex = (j[el].x - j[sh].x) * out, ey = std::fabs(j[el].y - j[sh].y);
+            return wx > sw * 0.9f && wy < torso * 0.35f && ex > sw * 0.35f && ey < torso * 0.3f;
+        };
+        return arm(ShoulderLeft, ElbowLeft, WristLeft, ShoulderRight) && arm(ShoulderRight, ElbowRight, WristRight, ShoulderLeft);
+    }
+    void resetEngage() { for (int k = 0; k < 2; ++k) { engaged_[k] = false; holdT_[k] = 0; lostT_[k] = 0; } }
+    void updateEngage(float dt, int need) {
+        const Skeleton* src[2] = { &body_, &body2_ };
+        for (int k = 0; k < need; ++k) {
+            if (!src[k]->valid) {
+                holdT_[k] = 0;
+                if ((lostT_[k] += dt) > 2.5f) engaged_[k] = false;
+                continue;
+            }
+            lostT_[k] = 0;
+            if (engaged_[k]) continue;
+            holdT_[k] = isTPose(*src[k]) ? holdT_[k] + dt : (std::max)(0.f, holdT_[k] - dt * 2.f);
+            if (holdT_[k] >= ENGAGE_HOLD) engaged_[k] = true;
+        }
+    }
+    // Kollari yana acik basit bir insan simgesi
+    static void drawTPoseIcon(Vector2 c, float s, Color col) {
+        const float t = s * 0.07f;
+        DrawCircleV({ c.x, c.y - s * 0.38f }, s * 0.11f, col);
+        DrawLineEx({ c.x, c.y - s * 0.26f }, { c.x, c.y + s * 0.12f }, t, col);
+        DrawLineEx({ c.x - s * 0.42f, c.y - s * 0.2f }, { c.x + s * 0.42f, c.y - s * 0.2f }, t, col);
+        DrawLineEx({ c.x, c.y + s * 0.12f }, { c.x - s * 0.17f, c.y + s * 0.48f }, t, col);
+        DrawLineEx({ c.x, c.y + s * 0.12f }, { c.x + s * 0.17f, c.y + s * 0.48f }, t, col);
+    }
+    void drawEngagePrompt(int need) {
+        const float w = need == 2 ? 820.f : 560.f, h = 330.f, x = VW / 2.f - w / 2, y = VH / 2.f - h / 2;
+        DrawRectangle(0, 0, VW, VH, { 0, 0, 0, 90 });
+        DrawRectangleRounded({ x, y, w, h }, 0.12f, 12, { 12, 22, 40, 255 });
+        DrawRectangleRoundedLinesEx({ x, y, w, h }, 0.12f, 12, 3, ColorAlpha(accent_, 0.9f));
+        textCenter(f_.bold, T("Kollarını yana aç", "Spread your arms"), VW / 2.f, y + 22, 44, WHITE);
+        textCenter(f_.regular, need == 2 ? T("İki oyuncu da kollarını yana açıp biraz beklesin", "Both players: hold your arms out to the sides")
+                                         : T("Oyuna katılmak için kollarını yana açıp biraz bekle", "Hold your arms out to the sides to join"),
+                   VW / 2.f, y + 76, 24, { 200, 215, 235, 255 });
+        const Skeleton* src[2] = { &body_, &body2_ };
+        for (int k = 0; k < need; ++k) {
+            const float cx = need == 2 ? VW / 2.f + (k == 0 ? -w / 4 : w / 4) : VW / 2.f, cy = y + 196;
+            const bool done = engaged_[k];
+            const float p = done ? 1.f : std::clamp(holdT_[k] / ENGAGE_HOLD, 0.f, 1.f);
+            Color col = done ? Color{ 110, 235, 140, 255 } : src[k]->valid ? WHITE : Color{ 120, 130, 150, 255 };
+            // nefes alir gibi hafifce buyuyup kuculen simge; tutarken etrafinda dolan halka
+            const float pulse = done ? 1.f : 1.f + 0.04f * std::sin(time_ * 4.f);
+            drawTPoseIcon({ cx, cy }, 105 * pulse, col);
+            DrawRing({ cx, cy - 8 }, 68, 75, -90, -90 + 360 * p, 48, ColorAlpha(col, 0.9f));
+            std::string label = need == 2 ? (k == 0 ? T("1. Oyuncu (sol)", "Player 1 (left)") : T("2. Oyuncu (sağ)", "Player 2 (right)")) : "";
+            std::string state = done ? T("Hazır!", "Ready!") : !src[k]->valid ? T("Görünmüyor", "Not visible") : "";
+            if (!label.empty()) textCenter(f_.regular, label, cx, y + h - 64, 22, { 220, 225, 235, 255 });
+            if (!state.empty()) textCenter(f_.bold, state, cx, y + h - 36, 22, col);
+        }
+    }
+
     void playing(float dt) {
         if (!current_) { go(Scene::Dashboard); return; }
-        GameContext ctx{ f_, ui_, accent_, s_.avatar, dt, body_, time_, s_.hand, &body2_, players_ };
+        const int need = players_ == 2 ? 2 : 1;
+        updateEngage(dt, need);
+        static const Skeleton none{};
+        const Skeleton& b1 = engaged_[0] ? body_ : none;
+        const Skeleton& b2 = need == 2 && engaged_[1] ? body2_ : none;
+        GameContext ctx{ f_, ui_, accent_, s_.avatar, dt, b1, time_, s_.hand, need == 2 ? &b2 : &body2_, players_ };
         GameAction a = current_->frame(ctx);
+        bool waiting = false;
+        for (int k = 0; k < need; ++k) waiting |= !engaged_[k];
+        if (waiting && !current_->finished()) drawEngagePrompt(need);
         if (current_->finished() && !saved_) { s_.save(); saved_ = true; }
         if (a == GameAction::Restart) { current_->reset(); saved_ = false; }
         if (a == GameAction::Exit) go(Scene::Dashboard);
@@ -990,6 +1067,10 @@ private:
     std::vector<std::string> cameraNames_;
     Skeleton body_, body2_;
     int players_ = 1, playerCount_ = 0;
+    // oyuna katilma (T pozu)
+    static constexpr float ENGAGE_HOLD = 0.7f;
+    bool engaged_[2] = {};
+    float holdT_[2] = {}, lostT_[2] = {};
     bool multiOn_ = false;
     Color accent_{};
     float time_ = 0, fade_ = 1.f, fps_ = 0, toastTime_ = 0;
@@ -1022,7 +1103,7 @@ int main() {
     ChangeDirectory(GetApplicationDirectory());
 
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT | FLAG_MSAA_4X_HINT);
-    InitWindow(VW, VH, "Kinext 1.4");
+    InitWindow(VW, VH, "Kinext 1.4.5");
     SetWindowMinSize(640, 360);
     SetTargetFPS(60);
     SetExitKey(KEY_NULL);   // ESC pencereyi kapatmasin, menude geri gitsin

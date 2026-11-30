@@ -525,3 +525,14 @@ inline void drawPlayerHuman3D(const Body3& b) {
     if (!drawCharacter3D(b, playerCharLook(), static_cast<float>(GetTime())))
         drawHuman3D(b, avatarcfg::player().look(), static_cast<float>(GetTime()));
 }
+
+// Oyuncunun cizilen elinin yeri ve on kol yonu: insan avatarinda karakter modelinin eli,
+// maskotlarda iskeletin eli. Raket ve bowling topu buna baglanir.
+inline void avatarHand(const Body3& b, int id, Joint handJ, Vector3& pos, Vector3& fore, const CharLook* look = nullptr) {
+    const Joint elbowJ = handJ == HandLeft ? ElbowLeft : ElbowRight;
+    pos = b[handJ];
+    Vector3 f = Vector3Subtract(b[handJ], b[elbowJ]);
+    fore = Vector3Length(f) < 1e-4f ? Vector3{ 0, -1, 0 } : Vector3Normalize(f);
+    if (look) { characterHand(b, *look, handJ, pos, fore); return; }
+    if (id == AVATAR_HUMAN) characterHand(b, playerCharLook(), handJ, pos, fore);
+}
