@@ -32,6 +32,9 @@ models/*.onnx
 !assets/character_template/*.png
 !assets/characters/*/*.png
 !assets/*.ico
+# Hazir modellerin dokulari (CC0) ve koddan cizilen oyun kapaklari
+!assets/models3d/**/*.png
+!assets/art/*.png
 
 # Kurulum sihirbazi ciktilari
 dist/

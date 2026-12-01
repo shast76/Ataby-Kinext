@@ -215,6 +215,7 @@ tools/              Generator for the character template
 
 - 3D characters and animations: [KayKit Adventurers & Character Animations](https://kaylousberg.itch.io/) by Kay Lousberg (CC0)
 - Bowling hall furniture: [Furniture Kit](https://kenney.nl/assets/furniture-kit) by Kenney (CC0)
+- Trees, flowers and plants in Balloon Pop and Dodge: [Stylized Nature MegaKit](https://quaternius.com/) by Quaternius (CC0)
 - Bowling ball and pins: [Bowling Ball and Pins](https://deplorablemountaineer.itch.io/bowling-ball-and-pins) by DeplorableMountaineer (CC0)
 - Table tennis table, paddle and ball: [Game Ready Table Tennis Asset Pack](https://oxygen3d.itch.io/game-ready-table-tennis-asset-pack) by oxygen3d
 - Crowd: [Frutiger Aero Avatar](https://sketchfab.com/3d-models/frutiger-aero-avatar-8fb3dc4524094fb5b49afc4bc0eb8f70) by NeoStraatos, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Simplified, recolored and animated for Kinext.

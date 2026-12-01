@@ -39,7 +39,7 @@ public:
         speed = std::clamp(speed, 5.5f, 10.5f);
         ball_.v = { std::sin(angle) * speed, 0.f, std::cos(angle) * speed };
         ball_.hook = std::clamp(hook, -1.f, 1.f);
-        ball_.gutter = false; ball_.spin = 0;
+        ball_.gutter = false; ball_.spin = 0; hitPins_ = false;
         setState(State::Rolling);
     }
 
@@ -90,13 +90,23 @@ public:
         if (state_ == State::Rolling || state_ == State::Settle) physics(dt);
         if (state_ == State::Rolling && (ball_.p.z > PIT_Z + 0.5f || stateTime_ > 7.f)) setState(State::Settle);
         if (state_ == State::Settle && stateTime_ > 1.6f) scoreRoll();
+        if (state_ == State::Gag && stateTime_ > GAG_DUR) setState(State::Result);
         if (state_ == State::Result && stateTime_ > 1.5f) nextRoll();
+        if (state_ == State::Gag) {   // ara animasyon tum ekrani kaplar; mesaj carpismada belirir
+            gagFrame(c, stateTime_, dt);
+            if (msgTime_ > 0) {
+                float a = (std::min)(1.f, msgTime_ * 3.f), pop = 1.f + (std::max)(0.f, msgTime_ - 1.25f) * 1.5f;
+                textCenterShadow(c.fonts.bold, msg_, VW / 2.f, VH * 0.36f, 96 * pop, ColorAlpha(msgColor_, a));
+            }
+            return GameAction::None;
+        }
 
         updateCamera(dt, body);
 
         // ---------------- cizim ----------------
         DrawRectangleGradientV(0, 0, VW, VH, { 14, 10, 26, 255 }, { 34, 22, 48, 255 });
-        Camera3D cam{ camPos_, camTarget_, { 0, 1, 0 }, 50.f, CAMERA_PERSPECTIVE };
+        bool bc = ballCam_ && (state_ == State::Rolling || state_ == State::Settle);
+        Camera3D cam{ camPos_, camTarget_, { 0, 1, 0 }, bc ? 64.f : 50.f, CAMERA_PERSPECTIVE };
         auto& L = r3d::light();
         L.eye = camPos_; L.sun = Vector3Normalize({ 0.3f, 1.f, -0.6f }); L.fill = Vector3Normalize({ -0.5f, 0.6f, 0.8f });
         L.ambient = 0.52f; L.sunK = 0.6f; L.fillK = 0.25f; L.specK = 0.5f; L.shininess = 30.f;
@@ -117,7 +127,7 @@ public:
         r3d::endScene();
 
         // ---------------- arayuz ----------------
-        drawScoreboard(c);
+        if (!bc) drawScoreboard(c);
         std::string hint;
         if (!present && !over_) waitingForPlayer(c);
         else if (state_ == State::ChooseHand) drawHandChoice(c);
@@ -146,7 +156,7 @@ public:
     }
 
 private:
-    enum class State { ChooseHand, Pickup, Hold, Rolling, Settle, Result };
+    enum class State { ChooseHand, Pickup, Hold, Rolling, Settle, Gag, Result };
     struct Pin { float x, z, vx = 0, vz = 0, tilt = 0, w = 0; Vector2 dir{ 0, 1 }; bool moving = false, gone = false, counted = false; };
     struct BallS { Vector3 p{}, v{}; float hook = 0, spin = 0; bool gutter = false; };
     struct Sample { float t, y, x; };
@@ -297,6 +307,7 @@ private:
             float j = (1.f + 0.55f) * vr / (1.f / BALL_M + 1.f / PIN_M);
             b.v.x -= j / BALL_M * nx; b.v.z -= j / BALL_M * nz;
             p.vx += j / PIN_M * nx;   p.vz += j / PIN_M * nz;
+            if (!hitPins_) { hitPins_ = true; shakeT_ = 0.35f; }
             float over = BALL_R + PIN_R - d;
             p.x += nx * over; p.z += nz * over;
             knock(p);
@@ -353,7 +364,8 @@ private:
 
     // --- puanlama ---
     void scoreRoll() {
-        int down = 0;
+        int down = 0, before = 0;
+        for (const auto& p : pins_) if (!p.counted) ++before;
         for (auto& p : pins_) if (!p.counted && (p.gone || p.tilt > 0.35f)) { ++down; p.counted = true; }
         rolls_.push_back(down);
         int standing = 0;
@@ -374,7 +386,11 @@ private:
         }
         nextRack_ = frameDone || standing == 0;
         frameDone_ = frameDone;
-        setState(State::Result);
+        if (gagsOn_) {   // komik ara animasyon: gecitten gecen lobut sayisi = ayaktaki, carpilan = devrilen
+            gagMsg_ = msg_; gagMsgCol_ = msgColor_; msgTime_ = 0;
+            gagStart(before, down);
+            setState(State::Gag);
+        } else setState(State::Result);
     }
     void nextRoll() {
         if (frameDone_ && players_ == 2) {   // kare bitti: sira digerine gecer
@@ -450,7 +466,143 @@ private:
     void say(const std::string& m, Color col) { msg_ = m; msgColor_ = col; msgTime_ = 1.6f; }
 
     // --- kamera: atista topu takip eder ---
+    // --- Komik ara animasyon: "Yaya gecidi" ---
+    // Lobutlar pistin ortasindaki yaya gecidinden zip zip ziplayarak karsiya gecer; top gozunden kamera
+    // gelir ve topu onlara carpar. Ilk ikisi havaya ucar, ucuncusu donup bakar ve panikle kacar.
+    struct GagPin { float x, y = 0, z, vx = 0, vy = 0, vz = 0, spin = 0, spinV = 0; bool hit = false, scared = false; float phase = 0, runDir = 1; };
+    std::vector<GagPin> gag_;
+    Vector3 gagBall_{};
+    float gagSpin_ = 0;
+    int gagHits_ = 0;
+    bool gagImpact_ = false;
+    std::string gagMsg_; Color gagMsgCol_ = WHITE;
+    static constexpr float GAG_Z = HEAD_Z - 4.f, GAG_DUR = 4.4f, GAG_BV = 6.2f, GAG_WALK = 0.5f, GAG_START = 0.4f;
+    // total: atistan once ayakta duran lobut sayisi (gecitten gecenler), hits: devrilen (topun carptiklari)
+    void gagStart(int total, int hits) {
+        gag_.clear();
+        total = std::clamp(total, 1, 10); gagHits_ = std::clamp(hits, 0, total); gagImpact_ = false;
+        const float tImpact = (GAG_Z + 0.2f - 0.5f) / GAG_BV;
+        const float travel = GAG_WALK * (tImpact - GAG_START);
+        int cols = (std::min)(total, 4);
+        float width = (cols - 1) * 0.17f;
+        for (int i = 0; i < total; ++i) {
+            int row = i / 4, col = i % 4;
+            GagPin p;
+            p.x = travel - width / 2 + col * 0.17f + (row % 2) * 0.085f;   // carpisma aninda grup topun onunde
+            p.z = GAG_Z + 0.2f + row * 0.2f;
+            p.phase = i * 0.7f;
+            gag_.push_back(p);
+        }
+        gagBall_ = { 0.f, BALL_R, 0.5f }; gagSpin_ = 0;
+    }
+    void gagFrame(GameContext& c, float t, float dt) {
+        if (gagBall_.z < PIT_Z + 1.f) { gagBall_.z += GAG_BV * dt; gagSpin_ += GAG_BV / BALL_R * dt; }
+        // 0 lobut: top gelirken hepsi panikle kenara kacar; diger durumlarda topun en yakinindakiler ucar
+        if (gagHits_ == 0 && !gagImpact_ && gagBall_.z > GAG_Z - 2.4f) {
+            gagImpact_ = true;
+            for (auto& p : gag_) { p.scared = true; p.runDir = p.x >= 0.12f ? 1.f : -1.f; }
+            if (!gagMsg_.empty()) say(gagMsg_, gagMsgCol_);
+        }
+        if (gagHits_ > 0 && !gagImpact_ && gagBall_.z > GAG_Z + 0.2f - 0.22f) {
+            gagImpact_ = true;
+            std::vector<int> idx(gag_.size());
+            for (size_t i = 0; i < idx.size(); ++i) idx[i] = static_cast<int>(i);
+            std::sort(idx.begin(), idx.end(), [&](int a, int b) {
+                return std::hypot(gag_[a].x - gagBall_.x, gag_[a].z - gagBall_.z) < std::hypot(gag_[b].x - gagBall_.x, gag_[b].z - gagBall_.z); });
+            for (size_t k = 0; k < idx.size(); ++k) {
+                GagPin& p = gag_[idx[k]];
+                if (static_cast<int>(k) < gagHits_) {
+                    float side = p.x - gagBall_.x; side = std::fabs(side) < 0.02f ? (k % 2 ? 1.f : -1.f) * 0.05f : side;
+                    p.hit = true; p.vx = side * 9.f + (side >= 0 ? 0.5f : -0.5f); p.vy = 2.6f + (k % 3) * 0.8f; p.vz = 1.6f + (k % 4) * 0.5f;
+                    p.spinV = (side >= 0 ? -1.f : 1.f) * (10.f + k * 2.f);
+                } else { p.scared = true; p.runDir = p.x >= gagBall_.x ? 1.f : -1.f; }
+            }
+            shakeT_ = 0.25f + 0.025f * gagHits_;
+            if (!gagMsg_.empty()) say(gagMsg_, gagMsgCol_);
+        }
+        for (auto& p : gag_) {
+            if (p.hit) {   // havada savrulma, yere sekme
+                p.vy -= 9.8f * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.spin += p.spinV * dt;
+                if (p.y < 0) { p.y = 0; p.vy = -p.vy * 0.35f; p.vx *= 0.6f; p.vz *= 0.6f; p.spinV *= 0.5f; }
+                continue;
+            }
+            if (t < GAG_START) continue;
+            if (p.scared) p.x += p.runDir * 1.7f * dt;   // panikle kacis
+            else p.x -= GAG_WALK * dt;
+            float hop = std::fabs(std::sin((t - GAG_START) * (p.scared ? 16.f : 7.f) + p.phase));
+            p.y = hop * (p.scared ? 0.06f : 0.11f);
+        }
+        // kamera: top gozunden, gecide yaklasinca durup izler
+        const float stopZ = GAG_Z - 0.9f;
+        float z = (std::min)(gagBall_.z, stopZ);
+        float k = std::clamp((gagBall_.z - (stopZ - 1.5f)) / 1.5f, 0.f, 1.f);
+        Vector3 pos = { 0, 0.33f + k * 0.1f, z - 0.42f - k * 0.2f }, tgt = { 0, 0.12f, z + 4.f };
+        if (shakeT_ > 0) { shakeT_ -= dt; float a = shakeT_ * 0.06f; pos.x += std::sin(t * 90.f) * a; pos.y += std::cos(t * 77.f) * a; }
+        camPos_ = pos; camTarget_ = tgt;
+
+        DrawRectangleGradientV(0, 0, VW, VH, { 14, 10, 26, 255 }, { 34, 22, 48, 255 });
+        Camera3D cam{ camPos_, camTarget_, { 0, 1, 0 }, 64.f - k * 24.f, CAMERA_PERSPECTIVE };   // yaklasinca yakin cekim
+        auto& L = r3d::light();
+        L.eye = camPos_; L.sun = Vector3Normalize({ 0.3f, 1.f, -0.6f }); L.fill = Vector3Normalize({ -0.5f, 0.6f, 0.8f });
+        L.ambient = 0.52f; L.sunK = 0.6f; L.fillK = 0.25f; L.specK = 0.5f; L.shininess = 30.f;
+        L.fogColor = { 20, 14, 32, 255 }; L.fogStart = 14.f; L.fogEnd = 40.f;
+        r3d::beginScene(cam);
+        State keep = state_; state_ = State::Rolling;
+        drawAlley(c.accent, c.time);
+        state_ = keep;
+        // yaya gecidi seritleri (pistin enine) ve iki yanda kucuk trafik isiklari
+        for (int i = 0; i < 6; ++i) {
+            float z0 = GAG_Z + i * 0.14f;
+            r3d::flatQuad({ -LANE_HW, 0.003f, z0 }, { LANE_HW, 0.003f, z0 }, { LANE_HW, 0.003f, z0 + 0.07f }, { -LANE_HW, 0.003f, z0 + 0.07f }, { 250, 250, 250, 255 });
+        }
+        for (float sx : { -1.f, 1.f }) {
+            Vector3 b = { sx * (LANE_HW + GUTTER_W + 0.06f), 0.f, GAG_Z + 0.35f };
+            r3d::rod(b, { b.x, 0.55f, b.z }, 0.012f, { 60, 60, 70, 255 });
+            r3d::cube({ b.x, 0.62f, b.z }, { 0.07f, 0.16f, 0.06f }, { 30, 30, 36, 255 });
+            bool walk = !gagImpact_;
+            r3d::ballLo({ b.x, 0.66f, b.z - 0.032f }, 0.022f, walk ? Color{ 60, 60, 60, 255 } : Color{ 240, 40, 40, 255 });
+            r3d::ballLo({ b.x, 0.58f, b.z - 0.032f }, 0.022f, walk ? Color{ 60, 230, 90, 255 } : Color{ 60, 60, 60, 255 });
+        }
+        for (const auto& p : gag_) {
+            float squash = p.hit ? 1.f : 1.f - 0.12f * (1.f - p.y / 0.11f);   // yere degince basik
+            Matrix rot = p.hit ? MatrixRotateZ(p.spin) : MatrixRotateZ(std::sin(t * (p.scared ? 16.f : 7.f) + p.phase) * (p.scared ? 0.3f : 0.18f));   // yururken yalpalama
+            r3d::draw(pinMesh(), r3d::trs({ p.x, p.y, p.z }, { 1.f / std::sqrt(squash), squash, 1.f / std::sqrt(squash) }, rot), { 248, 248, 246, 255 }, 0.8f, { 210, 30, 40, 255 });
+            // gozler: kameraya bakan iki kucuk nokta (karikatur)
+            if (!p.hit) {
+                Vector3 h = Vector3Transform({ 0, 0.33f * squash, -0.028f }, rot);
+                r3d::ballLo({ p.x + h.x - 0.011f, p.y + h.y, p.z + h.z }, 0.008f, { 20, 20, 24, 255 });
+                r3d::ballLo({ p.x + h.x + 0.011f, p.y + h.y, p.z + h.z }, 0.008f, { 20, 20, 24, 255 });
+            }
+        }
+        if (gagBall_.z < PIT_Z + 1.f) drawBallAt(gagBall_, MatrixRotateX(gagSpin_), c.accent);
+        for (const auto& p : gag_) r3d::shadow({ p.x, 0, p.z }, 0.07f, 0.25f);
+        r3d::shadow({ gagBall_.x, 0, gagBall_.z }, 0.14f, 0.35f);
+        r3d::endScene();
+        (void)t;
+    }
+
+    // Top kamerasi (storyboard: "top gozunden"): kamera topun hemen arkasindan, alcaktan pist boyunca
+    // topla birlikte gider; lobutlara yaklasinca durur, carpismayi ve dagilan lobutlari izler.
+    bool ballCam_ = false;
+    void updateBallCam(float dt) {
+        const float stopZ = HEAD_Z - 0.75f;
+        float z = (std::min)(ball_.p.z, stopZ);
+        float x = ball_.gutter ? ball_.p.x * 0.6f : ball_.p.x;
+        float t = std::clamp((ball_.p.z - (stopZ - 2.f)) / 2.f, 0.f, 1.f);   // sona dogru biraz yukselip geri cekilir
+        Vector3 pos = { x, 0.33f + t * 0.12f, z - 0.42f - t * 0.15f };
+        Vector3 tgt = { x * 0.6f, 0.1f + t * 0.1f, z + 4.f };
+        if (shakeT_ > 0) {   // carpismada kisa sarsinti
+            shakeT_ -= dt;
+            float a = shakeT_ * 0.06f;
+            pos.x += std::sin(stateTime_ * 90.f) * a; pos.y += std::cos(stateTime_ * 77.f) * a;
+        }
+        camPos_ = pos; camTarget_ = tgt;
+    }
+    float shakeT_ = 0;
+    bool hitPins_ = false;
+    bool gagsOn_ = true;   // atis sonrasi komik animasyonlar
     void updateCamera(float dt, const Body3& body) {
+        if (ballCam_ && (state_ == State::Rolling || state_ == State::Settle)) { updateBallCam(dt); return; }
         Vector3 pos, tgt;
         if (state_ == State::Rolling || state_ == State::Settle || (state_ == State::Result && !over_)) {
             float z = std::clamp(ball_.p.z, 0.f, HEAD_Z - 3.2f);

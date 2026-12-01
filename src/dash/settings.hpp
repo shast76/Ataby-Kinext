@@ -1,5 +1,6 @@
 // Kinext 1.0 Dashboard - ayarlar ve skorlar (basit metin dosyasi: kinext_settings.txt)
 #pragma once
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -29,6 +30,7 @@ struct Settings {
     bool upperOnly = false;              // sadece ust vucut: bacaklar kameradan alinmaz
     std::string name;
     std::string lastGame = "balloon";
+    int level = 1;                       // son secilen bot zorlugu (0 kolay, 1 orta, 2 zor)
     std::map<std::string, int> best;     // oyun id -> en yuksek skor
 
     static constexpr const char* FILE_NAME = "kinext_settings.txt";
@@ -84,6 +86,7 @@ struct Settings {
                 else if (k == "upper_only") upperOnly = v == "1";
                 else if (k == "name" && !v.empty()) name = v;
                 else if (k == "last") lastGame = v;
+                else if (k == "level") level = std::clamp(std::atoi(v.c_str()), 0, 2);
                 else if (k.rfind("best_", 0) == 0) best[k.substr(5)] = std::stoi(v);
             } catch (...) {}
         }
@@ -110,7 +113,8 @@ struct Settings {
             << "voice=" << (voice ? 1 : 0) << "\n"
             << "upper_only=" << (upperOnly ? 1 : 0) << "\n"
             << "name=" << name << "\n"
-            << "last=" << lastGame << "\n";
+            << "last=" << lastGame << "\n"
+            << "level=" << level << "\n";
         for (const auto& [k, v] : best) out << "best_" << k << "=" << v << "\n";
     }
 

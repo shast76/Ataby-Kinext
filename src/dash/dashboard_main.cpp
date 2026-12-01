@@ -208,16 +208,18 @@ private:
         if (it == games_.end()) { toast(T("Bu oyun yakında geliyor!", "This game is coming soon!")); return; }
         current_ = it->second.get();
         currentId_ = id;
-        // iki kisilik oynanabiliyorsa once oyuncu sayisini sor (cok kisilik model yuklu olmali)
-        if (current_->supportsTwoPlayers() && tracker_.multiplayerAvailable()) {
-            tracker_.setMultiplayer(true); multiOn_ = true;   // secim ekraninda kac kisi gorundugu yazilsin
+        // iki kisilik oynanabiliyorsa ya da bot zorlugu varsa once secim ekrani (oyuncu sayisi + zorluk)
+        const bool two = current_->supportsTwoPlayers() && tracker_.multiplayerAvailable();
+        if (two || current_->hasLevels()) {
+            if (two) { tracker_.setMultiplayer(true); multiOn_ = true; }   // secim ekraninda kac kisi gorundugu yazilsin
             go(Scene::PickPlayers);
             return;
         }
         beginGame(1);
     }
-    void beginGame(int players) {
+    void beginGame(int players, int level = -1) {
         players_ = players;
+        if (level >= 0) { current_->setLevel(level); s_.level = level; }
         if (players == 1 && multiOn_) { tracker_.setMultiplayer(false); multiOn_ = false; }
         current_->setPlayers(players);
         current_->reset();
@@ -228,37 +230,66 @@ private:
         go(Scene::Playing);
     }
 
-    // 1 ya da 2 oyuncu secimi
+    // 1 ya da 2 oyuncu secimi; bot rakibi olan oyunlarda tek kisilik kutular zorluk secer
     void pickPlayers() {
         background();
         const GameInfo* gi = findGame(currentId_);
-        textCenter(f_.light, gi ? gi->title() : "", VW / 2.f, 70, 56, WHITE);
-        textCenter(f_.regular, T("Kaç kişi oynayacaksınız?", "How many players?"), VW / 2.f, 150, 26, { 170, 170, 180, 255 });
-        const float w = 360, h = 300, gap = 40, x0 = VW / 2.f - w - gap / 2;
-        for (int n = 1; n <= 2; ++n) {
-            Rectangle r = { x0 + (n - 1) * (w + gap), 220, w, h };
-            bool hover = ui_.hovered(r);
-            drawTile(f_, r, n == 1 ? accent_ : Color{ 40, 150, 210, 255 }, "", Icon::None, hover);
-            for (int k = 0; k < n; ++k) {   // oyuncu simgeleri
-                float cx = r.x + r.width / 2 + (n == 2 ? (k == 0 ? -60.f : 60.f) : 0.f);
-                DrawCircleV({ cx, r.y + 95 }, 34, WHITE);
-                DrawRectangleRounded({ cx - 46, r.y + 136, 92, 80 }, 0.6f, 10, WHITE);
+        const bool levels = current_ && current_->hasLevels();
+        const bool two = current_ && current_->supportsTwoPlayers() && tracker_.multiplayerAvailable();
+        // ust serit: oyunun kapak resmi, altina dogru koyulasir
+        if (const Texture2D* art = coverArt(currentId_)) {
+            drawArtFill(*art, { 0, 0, (float)VW, 250 });
+            DrawRectangleGradientV(0, 120, VW, 130, { 0, 0, 0, 0 }, { 0, 0, 0, 200 });
+        }
+        textCenterShadow(f_.bold, gi ? gi->title() : "", VW / 2.f, 150, 54, WHITE);
+        textCenter(f_.regular, levels ? T("Kaç kişi oynayacaksınız? Tek başınaysan rakibini seç", "How many players? Playing alone? Pick your opponent")
+                                      : T("Kaç kişi oynayacaksınız?", "How many players?"), VW / 2.f, 212, 24, { 225, 230, 240, 255 });
+
+        struct Opt { int players, level; };
+        std::vector<Opt> opts;
+        if (levels) for (int l = 0; l < 3; ++l) opts.push_back({ 1, l });
+        else opts.push_back({ 1, -1 });
+        if (two) opts.push_back({ 2, -1 });
+        const int n = static_cast<int>(opts.size());
+        const float gap = 26, w = n >= 4 ? 262.f : n == 3 ? 300.f : 360.f, h = 250, x0 = VW / 2.f - (n * w + (n - 1) * gap) / 2;
+        const Color levelCol[3] = { { 60, 180, 110, 255 }, { 40, 140, 220, 255 }, { 220, 75, 65, 255 } };
+        for (int i = 0; i < n; ++i) {
+            const Opt o = opts[i];
+            Rectangle r = { x0 + i * (w + gap), 262, w, h };
+            const bool hover = ui_.hovered(r);
+            Color col = o.players == 2 ? Color{ 150, 80, 210, 255 } : o.level >= 0 ? levelCol[o.level] : accent_;
+            drawTile(f_, r, col, "", Icon::None, hover || (o.level >= 0 && o.level == s_.level && o.players == 1));
+            for (int k = 0; k < o.players; ++k) {   // oyuncu simgeleri
+                float cx = r.x + r.width / 2 + (o.players == 2 ? (k == 0 ? -52.f : 52.f) : 0.f);
+                DrawCircleV({ cx, r.y + 70 }, 30, WHITE);
+                DrawRectangleRounded({ cx - 40, r.y + 106, 80, 66 }, 0.6f, 10, WHITE);
             }
-            textCenter(f_.bold, n == 1 ? T("1 Oyuncu", "1 Player") : T("2 Oyuncu", "2 Players"), r.x + r.width / 2, r.y + h - 66, 36, WHITE);
-            if (ui_.select(n == 1 ? "pp1" : "pp2", r)) beginGame(n);
+            if (o.players == 1 && o.level >= 0) {
+                // rakip zorlugu: dolu noktalar
+                for (int d = 0; d < 3; ++d)
+                    DrawCircleV({ r.x + r.width / 2 + (d - 1) * 30, r.y + 188 }, 9, d <= o.level ? WHITE : Color{ 255, 255, 255, 70 });
+                const char* lv[3][2] = { { "Kolay", "Easy" }, { "Orta", "Normal" }, { "Zor", "Hard" } };
+                textCenter(f_.bold, std::string(T("1 Oyuncu · ", "1 Player · ")) + T(lv[o.level][0], lv[o.level][1]), r.x + r.width / 2, r.y + h - 40, 27, WHITE);
+            } else {
+                textCenter(f_.bold, o.players == 1 ? T("1 Oyuncu", "1 Player") : T("2 Oyuncu", "2 Players"), r.x + r.width / 2, r.y + h - 56, 34, WHITE);
+            }
+            if (ui_.select("pp" + std::to_string(o.players) + "_" + std::to_string(o.level), r)) beginGame(o.players, o.level);
         }
         Color ok = { 120, 220, 120, 255 }, dim = { 170, 170, 180, 255 };
-        std::string seen = playerCount_ >= 2 ? T("Kamerada 2 kişi görüyorum", "I can see 2 people")
-                         : playerCount_ == 1 ? T("Kamerada 1 kişi görüyorum: ikinci oyuncu kadraja girsin", "I can see 1 person: the second player should step in")
-                                             : T("Kimseyi göremiyorum", "I can't see anyone");
-        textCenter(f_.regular, seen, VW / 2.f, 545, 24, playerCount_ >= 2 ? ok : dim);
-        textCenter(f_.regular, T("İki kişi yan yana durun, kameradan biraz uzaklaşın", "Stand side by side, a bit further from the camera"), VW / 2.f, 581, 20, dim);
+        if (two) {
+            std::string seen = playerCount_ >= 2 ? T("Kamerada 2 kişi görüyorum", "I can see 2 people")
+                             : playerCount_ == 1 ? T("Kamerada 1 kişi görüyorum: ikinci oyuncu kadraja girsin", "I can see 1 person: the second player should step in")
+                                                 : T("Kimseyi göremiyorum", "I can't see anyone");
+            textCenter(f_.regular, seen, VW / 2.f, 545, 24, playerCount_ >= 2 ? ok : dim);
+            textCenter(f_.regular, T("İki kişi yan yana durun, kameradan biraz uzaklaşın", "Stand side by side, a bit further from the camera"), VW / 2.f, 581, 20, dim);
+        }
         Rectangle back = { 40, 540, 200, 70 };
         drawTile(f_, back, { 70, 70, 78, 255 }, "", Icon::None, ui_.hovered(back));
         textCenter(f_.regular, T("Geri", "Back"), back.x + back.width / 2, back.y + 18, 26, WHITE);
         if (ui_.select("pp_back", back) || IsKeyPressed(KEY_ESCAPE)) go(Scene::Dashboard);
-        if (IsKeyPressed(KEY_ONE)) beginGame(1);
-        if (IsKeyPressed(KEY_TWO)) beginGame(2);
+        // klavye: 1 2 3 = tek kisilik kolay/orta/zor (ya da 1 / 2 oyuncu)
+        for (int i = 0; i < n && i < 4; ++i)
+            if (IsKeyPressed(KEY_ONE + i)) beginGame(opts[i].players, opts[i].level);
         statusBar();
     }
 

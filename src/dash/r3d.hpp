@@ -487,4 +487,139 @@ inline void texQuad(Texture2D tex, Vector3 tl, Vector3 tr, Vector3 br, Vector3 b
     rlSetTexture(0);
 }
 
+// --- Dokulu hazir modeller (.kt3, Quaternius Nature Kit) ---
+// Her parca: doku adi (32 bayt), maske (yaprak: saydam kenarli), kose sayisi, koseler (konum, normal, uv).
+// Yaprak gibi maskeli parcalar sahne kurulurken bir kez arkadan one siralanir ve derinlik yazmadan
+// harmanlanarak cizilir: golgelendirici (shader) gerektirmez, yazilimsal cizicide de ayni gorunur.
+struct TexPrim { Texture2D tex{}; bool mask = false; std::vector<Vector3> pos, nrm; std::vector<Vector2> uv; };
+struct TexModel { std::vector<TexPrim> prims; };
+inline Texture2D natureTexture(const std::string& file) {
+    static std::map<std::string, Texture2D> cache;
+    auto it = cache.find(file);
+    if (it == cache.end()) {
+        Texture2D t = LoadTexture(("assets/models3d/nature/" + file).c_str());
+        if (t.id) { GenTextureMipmaps(&t); SetTextureFilter(t, TEXTURE_FILTER_TRILINEAR); }
+        it = cache.emplace(file, t).first;
+    }
+    return it->second;
+}
+inline const TexModel& texModel(const std::string& name) {
+    static std::map<std::string, TexModel> cache;
+    auto it = cache.find(name);
+    if (it != cache.end()) return it->second;
+    TexModel m;
+    if (FILE* f = std::fopen(("assets/models3d/nature/" + name + ".kt3").c_str(), "rb")) {
+        char magic[4]{}; unsigned np = 0;
+        if (std::fread(magic, 1, 4, f) == 4 && std::memcmp(magic, "KT3", 4) == 0 && std::fread(&np, 4, 1, f) == 1 && np < 64) {
+            for (unsigned k = 0; k < np; ++k) {
+                char tn[33]{}; unsigned mask = 0, n = 0;
+                if (std::fread(tn, 1, 32, f) != 32 || std::fread(&mask, 4, 1, f) != 1 || std::fread(&n, 4, 1, f) != 1 || n > 1000000) { m = TexModel{}; break; }
+                TexPrim p; p.mask = mask != 0; p.pos.resize(n); p.nrm.resize(n); p.uv.resize(n);
+                std::vector<float> v(static_cast<size_t>(n) * 8);
+                if (std::fread(v.data(), 4, v.size(), f) != v.size()) { m = TexModel{}; break; }
+                for (unsigned i = 0; i < n; ++i) {
+                    const float* q = &v[i * 8];
+                    p.pos[i] = { q[0], q[1], q[2] }; p.nrm[i] = { q[3], q[4], q[5] }; p.uv[i] = { q[6], q[7] };
+                }
+                p.tex = natureTexture(tn);
+                m.prims.push_back(std::move(p));
+            }
+        }
+        std::fclose(f);
+    }
+    TraceLog(LOG_INFO, "KINEXT: model %s %s", name.c_str(), m.prims.empty() ? "BULUNAMADI" : "yuklendi");
+    return cache.emplace(name, std::move(m)).first->second;
+}
+inline bool hasTexModel(const std::string& name) { return !texModel(name).prims.empty(); }
+
+// Duragan dokulu sahne (agaclar, cicekler, kayalar): isik bir kez hesaplanir, yapraklar bir kez siralanir.
+class Scenery {
+public:
+    void clear() { items_.clear(); built_ = false; }
+    void add(const std::string& name, Vector3 at, float scale, float yaw = 0.f, Color tint = WHITE) {
+        items_.push_back({ name, MatrixMultiply(MatrixMultiply(MatrixScale(scale, scale, scale), MatrixRotateY(yaw)), MatrixTranslate(at.x, at.y, at.z)), tint });
+        built_ = false;
+    }
+    bool empty() const { return items_.empty(); }
+    // Isik/sis o anki light() ayarlarindan alinir; ref: isik ve siralama icin goz konumu
+    void build(Vector3 ref) {
+        opaque_.clear(); leaves_.clear();
+        Lighting& L = light(); Vector3 keepEye = L.eye; L.eye = ref;
+        std::map<unsigned, size_t> opIdx;
+        struct Tri { float d; unsigned tex; Vtx v[3]; };
+        std::vector<Tri> tris;
+        for (const auto& it : items_) {
+            const TexModel& m = texModel(it.name);
+            Matrix N = MatrixTranspose(MatrixInvert(it.M));
+            for (const auto& p : m.prims) {
+                if (!p.tex.id) continue;
+                Batch* b = nullptr;
+                if (!p.mask) {
+                    auto f = opIdx.find(p.tex.id);
+                    if (f == opIdx.end()) { opIdx[p.tex.id] = opaque_.size(); opaque_.push_back({ p.tex.id, {} }); b = &opaque_.back(); }
+                    else b = &opaque_[f->second];
+                }
+                for (size_t i = 0; i + 2 < p.pos.size(); i += 3) {
+                    Tri t{ 0, p.tex.id, {} };
+                    Vector3 c{};
+                    for (int k = 0; k < 3; ++k) {
+                        Vector3 P = Vector3Transform(p.pos[i + k], it.M);
+                        const Vector3& n = p.nrm[i + k];
+                        Vector3 q = Vector3Normalize({ n.x * N.m0 + n.y * N.m4 + n.z * N.m8, n.x * N.m1 + n.y * N.m5 + n.z * N.m9, n.x * N.m2 + n.y * N.m6 + n.z * N.m10 });
+                        if (p.mask) {   // yaprak kartlari iki yuzlu: isik kameraya bakan yuze gore
+                            if (Vector3DotProduct(q, Vector3Subtract(ref, P)) < 0) q = Vector3Negate(q);
+                            q = Vector3Normalize(Vector3Add(q, { 0, 0.6f, 0 }));   // yumusak, yukaridan aydinlanan tac
+                        }
+                        Color col = shadeColor(it.tint, P, q, 0.f);
+                        t.v[k] = { P, p.uv[i + k], col };
+                        c = Vector3Add(c, P);
+                    }
+                    if (p.mask) { t.d = Vector3Distance(ref, Vector3Scale(c, 1.f / 3.f)); tris.push_back(t); }
+                    else for (int k = 0; k < 3; ++k) b->v.push_back(t.v[k]);
+                }
+            }
+        }
+        L.eye = keepEye;
+        std::sort(tris.begin(), tris.end(), [](const Tri& a, const Tri& b) { return a.d > b.d; });
+        for (const auto& t : tris) {
+            if (leaves_.empty() || leaves_.back().tex != t.tex) leaves_.push_back({ t.tex, {} });
+            for (int k = 0; k < 3; ++k) leaves_.back().v.push_back(t.v[k]);
+        }
+        built_ = true;
+    }
+    bool built() const { return built_; }
+    void draw() const {
+        for (const auto& b : opaque_) drawBatch(b);
+        rlDrawRenderBatchActive();
+        rlDisableDepthMask();
+        for (const auto& b : leaves_) drawBatch(b);
+        rlDrawRenderBatchActive();
+        rlEnableDepthMask();
+    }
+private:
+    struct Item { std::string name; Matrix M; Color tint; };
+    struct Vtx { Vector3 p; Vector2 uv; Color c; };
+    struct Batch { unsigned tex; std::vector<Vtx> v; };
+    static void drawBatch(const Batch& b) {
+        const size_t CH = 3000;   // bir parti dolunca doku sifirlanmasin diye parcalara bolunur
+        for (size_t s = 0; s < b.v.size(); s += CH) {
+            const size_t e = (std::min)(b.v.size(), s + CH);
+            rlCheckRenderBatchLimit(static_cast<int>(e - s));
+            rlSetTexture(b.tex);
+            rlBegin(RL_TRIANGLES);
+            for (size_t i = s; i < e; ++i) {
+                const Vtx& v = b.v[i];
+                rlColor4ub(v.c.r, v.c.g, v.c.b, v.c.a);
+                rlTexCoord2f(v.uv.x, v.uv.y);
+                rlVertex3f(v.p.x, v.p.y, v.p.z);
+            }
+            rlEnd();
+            rlSetTexture(0);
+        }
+    }
+    std::vector<Item> items_;
+    std::vector<Batch> opaque_, leaves_;
+    bool built_ = false;
+};
+
 } // namespace r3d

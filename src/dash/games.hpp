@@ -1,7 +1,9 @@
 // Kinext 1.0 Dashboard - oyun altyapisi, oyun katalogu (magaza) ve koddan cizilen kapaklar
 #pragma once
 #include "avatar.hpp"
+#include <map>
 #include <random>
+#include <string>
 #include <vector>
 
 struct GameContext {
@@ -27,6 +29,9 @@ public:
     // Iki kisilik mod destegi (kamerada iki kisi): oyun destekliyorsa secim ekrani cikar
     virtual bool supportsTwoPlayers() const { return false; }
     virtual void setPlayers(int n) { (void)n; }
+    // bot rakibin zorlugu (0 kolay, 1 orta, 2 zor); oyuncu sayisi ekraninda secilir
+    virtual bool hasLevels() const { return false; }
+    virtual void setLevel(int l) { (void)l; }
     virtual GameAction frame(GameContext& c) = 0;
     virtual int score() const = 0;
     virtual bool finished() const = 0;
@@ -56,7 +61,29 @@ inline const GameInfo* findGame(const std::string& id) {
 }
 
 // --- Kapak gorselleri: her oyun icin koddan cizilmis kucuk bir sahne ---
+// Oyun kapagi resmi (assets/art/<id>.png): kendi karakterlerimizle cizilmis aksiyon sahnesi.
+// Resim yoksa asagidaki cizim kullanilir.
+inline const Texture2D* coverArt(const std::string& id) {
+    static std::map<std::string, Texture2D> cache;
+    auto it = cache.find(id);
+    if (it == cache.end()) {
+        Texture2D t{};
+        std::string path = "assets/art/" + id + ".png";
+        if (FileExists(path.c_str())) { t = LoadTexture(path.c_str()); if (t.id) SetTextureFilter(t, TEXTURE_FILTER_BILINEAR); }
+        it = cache.emplace(id, t).first;
+    }
+    return it->second.id ? &it->second : nullptr;
+}
+// Resmi kutuya tasmadan, kirparak doldur (cover)
+inline void drawArtFill(const Texture2D& t, Rectangle r, Color tint = WHITE) {
+    const float sa = (float)t.width / t.height, ra = r.width / r.height;
+    Rectangle src = { 0, 0, (float)t.width, (float)t.height };
+    if (sa > ra) { src.width = t.height * ra; src.x = (t.width - src.width) / 2; }
+    else { src.height = t.width / ra; src.y = (t.height - src.height) * 0.35f; }
+    DrawTexturePro(t, src, r, { 0, 0 }, 0, tint);
+}
 inline void drawCover(const std::string& id, Rectangle r, float time, Color accent) {
+    if (const Texture2D* art = coverArt(id)) { drawArtFill(*art, r); return; }
     auto rx = [&](float f) { return r.x + r.width * f; };
     auto ry = [&](float f) { return r.y + r.height * f; };
     float u = (std::min)(r.width, r.height);

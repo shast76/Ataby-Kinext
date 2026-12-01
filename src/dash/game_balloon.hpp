@@ -3,6 +3,7 @@
 #pragma once
 #include "games.hpp"
 #include "avatar3d.hpp"
+#include "aero.hpp"
 
 class BalloonGame : public Game {
 public:
@@ -53,25 +54,28 @@ public:
         parts_.erase(std::remove_if(parts_.begin(), parts_.end(), [](const Part& p) { return p.life <= 0; }), parts_.end());
 
         // ---------------- cizim ----------------
-        DrawRectangleGradientV(0, 0, VW, VH, { 70, 150, 235, 255 }, { 200, 230, 255, 255 });
+        aero::beginKeepAlpha();
+        aero::sky(c.time);
         Vector3 eye = { px_ * 0.3f, 1.3f, -3.4f };
         Camera3D cam{ eye, { px_ * 0.15f, 1.15f, 0 }, { 0, 1, 0 }, 52.f, CAMERA_PERSPECTIVE };
         auto& L = r3d::light();
         L.eye = eye; L.sun = Vector3Normalize({ 0.4f, 1.f, -0.7f }); L.fill = Vector3Normalize({ -0.6f, 0.4f, -0.4f });
         L.ambient = 0.55f; L.sunK = 0.55f; L.fillK = 0.2f; L.specK = 0.6f; L.shininess = 28.f;
-        L.fogColor = { 190, 222, 250, 255 }; L.fogStart = 18.f; L.fogEnd = 60.f;
+        L.fogColor = { 178, 228, 255, 255 }; L.fogStart = 16.f; L.fogEnd = 48.f;
+        if (!park_.built()) buildPark({ 0, 1.3f, -3.4f });
 
         r3d::beginScene(cam);
         drawPark(c.time);
         drawAvatar3D(body, c.avatar, c.accent, eye);
-        for (const auto& b : balloons_) {
-            r3d::draw(r3d::sphere(), r3d::trs(b.p, { R, R * 1.15f, R }), b.color, 1.2f);
-            r3d::ballLo({ b.p.x, b.p.y - R * 1.15f, b.p.z }, R * 0.12f, b.color);
-            DrawLine3D({ b.p.x, b.p.y - R * 1.2f, b.p.z }, { b.p.x + std::sin(b.wobble) * 0.05f, b.p.y - R * 1.2f - 0.4f, b.p.z }, { 255, 255, 255, 200 });
+        for (const auto& b : balloons_) aero::balloon(b.p, R, b.color, b.wobble, c.time);
+        for (int i = 0; i < 7; ++i) {   // suzulen sabun baloncuklari
+            float t = std::fmod(c.time * 0.12f + i * 0.37f, 1.f);
+            aero::bubble({ -3.5f + i * 1.15f + std::sin(c.time * 0.8f + i) * 0.3f, -0.2f + t * 4.f, 1.5f + (i % 3) * 0.9f }, 0.07f + (i % 3) * 0.03f);
         }
         for (const auto& p : parts_) r3d::ballLo(p.p, 0.025f, ColorAlpha(p.color, (std::min)(1.f, p.life * 2.f)));
         drawAvatarShadow(body);
         r3d::endScene();
+        aero::endKeepAlpha();
 
         // ---------------- arayuz ----------------
         int left = static_cast<int>(std::ceil(DURATION - time_));
@@ -88,7 +92,7 @@ private:
     static constexpr float DURATION = 60.f, R = 0.16f;
 
     void spawnBalloon(float progress) {
-        static const Color cols[] = { {235, 55, 70, 255}, {250, 200, 40, 255}, {70, 200, 90, 255}, {190, 80, 220, 255}, {40, 140, 240, 255}, {255, 130, 40, 255} };
+        static const Color cols[] = { {240, 50, 80, 255}, {255, 205, 30, 255}, {80, 215, 70, 255}, {180, 80, 240, 255}, {20, 160, 255, 255}, {255, 120, 30, 255} };
         std::uniform_real_distribution<float> ux(-1.0f, 1.0f), uz(-0.15f, 0.15f), us(0.35f, 0.65f), uw(0, 6.28f);
         balloons_.push_back({ { px_ + ux(rng_), -0.3f, uz(rng_) }, us(rng_) * (1.f + progress * 0.9f), uw(rng_), cols[rng_() % 6] });
     }
@@ -97,32 +101,57 @@ private:
         for (int i = 0; i < 14; ++i) parts_.push_back({ p, { u(rng_) * 1.6f, u(rng_) * 1.6f + 0.8f, u(rng_) * 1.2f }, 0.7f, col });
     }
 
-    void drawPark(float time) {
-        r3d::ground(-30, -6, 30, 40, 0, { 110, 190, 95, 255 });
-        r3d::ground(-1.8f, -1.2f, 1.8f, 1.2f, 0.002f, { 200, 180, 140, 255 });   // oyuncunun durdugu kum alan
-        // tepeler
-        r3d::ellipsoid({ -9, -2.f, 22 }, { 14, 5, 8 }, { 100, 180, 85, 255 });
-        r3d::ellipsoid({ 10, -2.5f, 26 }, { 16, 5.5f, 9 }, { 90, 170, 80, 255 });
-        // agaclar
+    // Quaternius Nature Kit ile park: arkada agac halkasi, onde cali, cicek, cimen ve kayalar
+    void buildPark(Vector3 eye) {
+        park_.clear();
         std::mt19937 r(11);
-        for (int i = 0; i < 14; ++i) {
-            float x = std::uniform_real_distribution<float>(-12, 12)(r), z = std::uniform_real_distribution<float>(5, 18)(r);
-            if (std::fabs(x) < 2.5f && z < 8) x += 5.f;
-            float h = std::uniform_real_distribution<float>(1.4f, 2.4f)(r);
-            r3d::rod({ x, 0, z }, { x, h, z }, 0.12f, { 120, 80, 50, 255 });
-            r3d::ball({ x, h + 0.5f, z }, 0.9f, { 60, 150, 70, 255 });
-            r3d::ball({ x + 0.4f, h + 0.2f, z - 0.3f }, 0.6f, { 70, 165, 75, 255 });
+        auto U = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(r); };
+        const char* trees[] = { "CommonTree_1", "CommonTree_3", "CommonTree_5", "Pine_2", "Pine_5" };
+        for (int i = 0; i < 16; ++i) {
+            float x = -16.f + i * 2.1f + U(-0.6f, 0.6f), z = U(9.f, 15.f) + (i % 2) * 3.f;
+            park_.add(trees[r() % 5], { x, 0, z }, U(0.48f, 0.62f), U(0, 6.28f));
         }
+        for (float side : { -1.f, 1.f }) {   // yanlarda one dogru agaclar (cerceve)
+            park_.add("CommonTree_1", { side * 6.5f, 0, 4.5f }, 0.6f, U(0, 6.28f));
+            park_.add("Pine_5", { side * 8.5f, 0, 1.5f }, 0.55f, U(0, 6.28f));
+        }
+        const char* bushes[] = { "Bush_Common_Flowers", "Bush_Common_Flowers" };
+        for (int i = 0; i < 12; ++i) {
+            float x = U(-9.f, 9.f), z = U(5.f, 9.f);
+            park_.add(bushes[r() % 2], { x, 0, z }, U(0.6f, 0.9f), U(0, 6.28f));
+        }
+        const char* small[] = { "Flower_3_Group", "Flower_4_Group", "Grass_Common_Short", "Grass_Wispy_Tall", "Clover_1", "Fern_1", "Plant_7_Big", "Mushroom_Common" };
+        const float scl[] = { 0.28f, 0.25f, 0.3f, 0.28f, 0.3f, 0.35f, 0.5f, 0.5f };
+        for (int i = 0; i < 60; ++i) {
+            float x = U(-8.f, 8.f), z = U(-0.5f, 7.f);
+            if (std::fabs(x) < 2.6f && z < 3.f) continue;   // oyuncunun alani ve balonlarin onu bos
+            int k = static_cast<int>(r() % 8);
+            park_.add(small[k], { x, 0, z }, scl[k] * U(0.8f, 1.2f), U(0, 6.28f));
+        }
+        park_.add("Rock_Medium_1", { -4.2f, 0, 3.6f }, 0.35f, 0.4f);
+        park_.add("Rock_Medium_2", { 4.6f, 0, 4.2f }, 0.3f, 2.1f);
+        park_.add("Rock_Medium_2", { 3.6f, 0, 6.8f }, 0.22f, 4.f);
+        for (int i = 0; i < 10; ++i) park_.add("Pebble_Round_1", { U(-2.f, 2.f), 0, U(1.3f, 2.4f) }, U(0.5f, 0.9f), U(0, 6.28f));
+        park_.build(eye);
+    }
+    void drawPark(float time) {
+        for (float z = -6; z < 50; z += 4)   // parcali zemin: sis kose basina hesaplandigi icin
+            for (float x = -40; x < 40; x += 8) r3d::ground(x, z, x + 8, z + 4, 0, { 120, 205, 70, 255 });
+        r3d::outlineSuspended() = true;   // oyuncunun durdugu parlak yuvarlak cimen sahne
+        r3d::draw(r3d::cylinder(), r3d::trs({ 0, -0.03f, 0 }, { 1.7f, 0.05f, 1.25f }), { 175, 235, 110, 255 }, 0.9f);
+        r3d::outlineSuspended() = false;
+        // uzak tepeler
+        r3d::ellipsoid({ -12, -3.f, 30 }, { 18, 6.5f, 9 }, { 95, 190, 70, 255 });
+        r3d::ellipsoid({ 12, -3.5f, 34 }, { 20, 7.5f, 10 }, { 85, 180, 65, 255 });
+        if (r3d::hasTexModel("CommonTree_1")) park_.draw();
         // bulutlar
         for (int i = 0; i < 5; ++i) {
-            float x = std::fmod(i * 9.f + time * 0.3f, 50.f) - 25.f;
-            Vector3 c = { x, 8.f + (i % 3) * 1.5f, 30.f };
-            r3d::ballLo(c, 1.6f, { 255, 255, 255, 255 });
-            r3d::ballLo({ c.x + 1.6f, c.y - 0.3f, c.z }, 1.2f, { 255, 255, 255, 255 });
-            r3d::ballLo({ c.x - 1.5f, c.y - 0.4f, c.z }, 1.1f, { 255, 255, 255, 255 });
+            float x = std::fmod(i * 11.f + time * 0.25f, 60.f) - 30.f;
+            aero::cloud({ x, 9.f + (i % 3) * 1.6f, 34.f }, 1.3f + (i % 2) * 0.4f);
         }
     }
 
+    r3d::Scenery park_;
     int* best_;
     std::vector<Balloon> balloons_;
     std::vector<Part> parts_;

@@ -27,6 +27,8 @@ public:
     bool finished() const override { return over_; }
     bool supportsTwoPlayers() const override { return true; }
     void setPlayers(int n) override { players_ = n == 2 ? 2 : 1; }
+    bool hasLevels() const override { return true; }
+    void setLevel(int l) override { level_ = std::clamp(l, 0, 2); }   // 0 kolay, 1 orta, 2 zor
 
     GameAction frame(GameContext& c) override {
         const float dt = c.dt;
@@ -290,11 +292,28 @@ private:
         shotPower_ = std::clamp((speed - 1.f) / 4.f, 0.f, 1.f) + (lastSmash_ ? 0.6f : 0.f) + std::fabs(tx) * 0.25f;
     }
 
+    // ---------------- zorluk ----------------
+    // Bot rakibin zorlugu: ne kadar kacirdigi, ne kadar uzaga yetistigi, ne kadar hizli kostugu,
+    // toplari ne kadar acili ve hizli gonderdigi
+    struct Level { float missBase, missPower, missRally, reach, speed, spread, spreadGrow, flight; };
+    static const Level& levelDef(int l) {
+        static const Level defs[3] = {
+            { 0.16f, 0.45f, 0.030f, 0.40f, 1.9f, 0.15f, 0.25f, 1.18f },   // kolay: yavas, ortaya, sik kacirir
+            { 0.05f, 0.35f, 0.018f, 0.50f, 2.6f, 0.25f, 0.45f, 1.00f },   // orta (eski ayar)
+            { 0.02f, 0.20f, 0.008f, 0.62f, 3.4f, 0.38f, 0.55f, 0.86f },   // zor: hizli, kose toplari, nadiren kacirir
+        };
+        return defs[std::clamp(l, 0, 2)];
+    }
+    const Level& lv() const { return levelDef(level_); }
+    static std::string levelName(int l) {
+        return l == 0 ? T("Kolay", "Easy") : l == 1 ? T("Orta", "Normal") : T("Zor", "Hard");
+    }
     // rakip topa yetisir mi? hizli, kosede ve sert toplarda kacirma ihtimali artar
     bool oppReaches() {
         // uzun rallilerde rakip yorulur; sert ve acili vuruslar daha cok kacirtir
-        float miss = 0.05f + shotPower_ * 0.35f + rally_ * 0.018f;
-        if (std::fabs(oppHandX() - ball_.x) > 0.5f) miss += 0.5f;
+        const Level& L = lv();
+        float miss = L.missBase + shotPower_ * L.missPower + rally_ * L.missRally;
+        if (std::fabs(oppHandX() - ball_.x) > L.reach) miss += 0.5f;
         return std::uniform_real_distribution<float>(0, 1)(rng_) > miss;
     }
 
@@ -302,9 +321,10 @@ private:
         oppSwing_ = 1.f;
         float diff = std::clamp((me_ + opp_) / 12.f + rally_ / 10.f, 0.f, 1.f);
         std::uniform_real_distribution<float> U(-1.f, 1.f);
-        float tx = U(rng_) * (0.25f + 0.45f * diff);
+        const Level& L = lv();
+        float tx = U(rng_) * (L.spread + L.spreadGrow * diff);
         float tz = -std::clamp(0.7f + 0.4f * std::fabs(U(rng_)), 0.5f, HALF_L - 0.15f);
-        float T = serve ? 1.05f : 1.0f - 0.3f * diff + 0.1f * U(rng_);
+        float T = serve ? 1.05f : (1.0f - 0.3f * diff + 0.1f * U(rng_)) * L.flight;
         Vector3 from = { ball_.x, (std::max)(ball_.y, TOP + 0.15f), (std::min)(ball_.z, OPP_Z - 0.2f) };
         launch(from, tx, tz, T);
         toPlayer_ = true;
@@ -320,7 +340,7 @@ private:
             want = ball_.x + vel_.x * (std::max)(0.f, t);
         } else if (state_ == State::Serve && server_ == 1) want = 0.1f;
         float target = std::clamp(want - oppHandOff_, -1.4f, 1.4f);
-        float maxV = 2.6f * dt;
+        float maxV = lv().speed * dt;
         oppX_ += std::clamp(target - oppX_, -maxV, maxV);
     }
     Body3 opponentBody(float time) {
@@ -574,7 +594,7 @@ private:
         DrawRectangleRounded({ x, 12, w, 70 }, 0.4f, 10, { 0, 0, 0, 150 });
         text(c.fonts.regular, players_ == 2 ? T("1. Oyuncu", "Player 1") : T("Sen", "You"), x + 24, 30, 30, WHITE);
         textCenter(c.fonts.bold, std::to_string(me_) + " - " + std::to_string(opp_), VW / 2.f, 18, 48, { 255, 215, 80, 255 });
-        std::string o = players_ == 2 ? T("2. Oyuncu", "Player 2") : T("Rakip", "Opponent");
+        std::string o = players_ == 2 ? T("2. Oyuncu", "Player 2") : T("Rakip", "Opponent") + std::string(" · ") + levelName(level_);
         text(c.fonts.regular, o, x + w - 24 - textWidth(c.fonts.regular, o, 30), 30, 30, WHITE);
         // servis kimde
         DrawCircleV({ server_ == 0 ? x + 12.f : x + w - 12.f, 47 }, 6, { 120, 230, 255, 255 });
@@ -582,6 +602,7 @@ private:
     static const char* T_(const char* tr, const char* en) { return T(tr, en); }
 
     int* best_ = nullptr;
+    int level_ = 1;
     State state_ = State::Serve;
     float stateTime_ = 0, msgTime_ = 0, cheer_ = 0, crowdTime_ = 0;
     int me_ = 0, opp_ = 0, server_ = 0, servesLeft_ = 2, rally_ = 0, bounced_ = 0, hand_ = 1;
