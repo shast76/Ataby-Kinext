@@ -590,11 +590,14 @@ private:
     }
 
     void drawScore(GameContext& c) {
-        const float w = 520, x = VW / 2.f - w / 2;
-        DrawRectangleRounded({ x, 12, w, 70 }, 0.4f, 10, { 0, 0, 0, 150 });
-        text(c.fonts.regular, players_ == 2 ? T("1. Oyuncu", "Player 1") : T("Sen", "You"), x + 24, 30, 30, WHITE);
-        textCenter(c.fonts.bold, std::to_string(me_) + " - " + std::to_string(opp_), VW / 2.f, 18, 48, { 255, 215, 80, 255 });
+        std::string l = players_ == 2 ? T("1. Oyuncu", "Player 1") : T("Sen", "You");
         std::string o = players_ == 2 ? T("2. Oyuncu", "Player 2") : T("Rakip", "Opponent") + std::string(" · ") + levelName(level_);
+        // kutu, uzun yazilar (or. "Opponent · Normal") skorun ustune binmesin diye genisler
+        const float side = (std::max)(textWidth(c.fonts.regular, l, 30), textWidth(c.fonts.regular, o, 30));
+        const float w = (std::max)(520.f, 2 * side + 2 * 24 + 180), x = VW / 2.f - w / 2;
+        DrawRectangleRounded({ x, 12, w, 70 }, 0.4f, 10, { 0, 0, 0, 150 });
+        text(c.fonts.regular, l, x + 24, 30, 30, WHITE);
+        textCenter(c.fonts.bold, std::to_string(me_) + " - " + std::to_string(opp_), VW / 2.f, 18, 48, { 255, 215, 80, 255 });
         text(c.fonts.regular, o, x + w - 24 - textWidth(c.fonts.regular, o, 30), 30, 30, WHITE);
         // servis kimde
         DrawCircleV({ server_ == 0 ? x + 12.f : x + w - 12.f, 47 }, 6, { 120, 230, 255, 255 });
