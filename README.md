@@ -12,7 +12,7 @@ Kinext tracks your whole body with a webcam (or your phone's camera), turns it i
   <img src="docs/images/bowling.png" width="49%" alt="Bowling">
   <img src="docs/images/tabletennis.png" width="49%" alt="Table Tennis">
   <img src="docs/images/tabletennis_2p.png" width="49%" alt="Two-player Table Tennis">
-  <img src="docs/images/players.png" width="49%" alt="Choosing 1 or 2 players">
+  <img src="docs/images/players.png" width="49%" alt="Choosing 1 or 2 players and the bot difficulty">
   <img src="docs/images/balloon.png" width="49%" alt="Balloon Pop">
   <img src="docs/images/dodge.png" width="49%" alt="Dodge">
   <img src="docs/images/home.png" width="49%" alt="Kinext Dashboard">
@@ -71,7 +71,7 @@ Place the camera on top of the TV or at chest height and stand 2–3 m back so y
 | 🧱 **Dodge** | Lean left and right to dodge blocks rushing at you on a neon night road. You have 3 lives. |
 
 <p align="center">
-  <img src="docs/images/bowling_hit.png" width="49%" alt="Bowling: the camera follows the ball to the pins">
+  <img src="docs/images/bowling_hit.png" width="49%" alt="Bowling: after a strike, the pins crossing the zebra crossing go flying">
   <img src="docs/images/games.png" width="49%" alt="Games tab">
 </p>
 
