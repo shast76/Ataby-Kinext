@@ -222,3 +222,12 @@ tools/              Generator for the character template
 - Pose models: [MoveNet](https://www.kaggle.com/models/google/movenet) by Google (Apache 2.0)
 
 See `assets/models3d/CREDITS.txt` and `installer/THIRD_PARTY_NOTICES.txt` for details.
+
+---
+
+> [!NOTE]
+> **Credits:** Idea, product & interaction design and branding by **Yiğit Bilge Atalar (ataby)**. The code was developed with AI tools (Claude).
+>
+> **Not:** Fikir, ürün ve etkileşim tasarımı ve marka **Yiğit Bilge Atalar (ataby)**'ya aittir. Kod, yapay zekâ araçlarıyla (Claude) geliştirilmiştir.
+>
+> 🌐 [ataby.info](https://ataby.info) · [GitHub](https://github.com/shast76)
