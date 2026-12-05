@@ -8,10 +8,15 @@
 #include "game_tabletennis.hpp"
 #include "game_archery.hpp"
 #include "game_golf.hpp"
+#include "game_aeroroad.hpp"
 #include "../voice.hpp"
 #include "settings.hpp"
 #include "../xenia_bridge.hpp"
 #include <filesystem>
+#include <random>
+#ifndef KINEXT_VERSION
+#define KINEXT_VERSION "dev"
+#endif
 #include <map>
 #include <memory>
 
@@ -27,7 +32,7 @@ public:
         games_["bowling"] = std::make_unique<BowlingGame>(&s_.best["bowling"]);
         games_["tabletennis"] = std::make_unique<TableTennisGame>(&s_.best["tabletennis"]);
         games_["archery"] = std::make_unique<ArcheryGame>(&s_.best["archery"]);
-        games_["golf"] = std::make_unique<GolfGame>(&s_.best["golf"]);
+        games_["aeroroad"] = std::make_unique<AeroRoadGame>(&s_.best["aeroroad"]);   // golfun yerine (golf kodu arsivde)
         cameraNames_ = tracker_.cameraNames();
         setLang(s_.lang);
         CharacterLibrary::get().refresh();
@@ -55,6 +60,7 @@ public:
         camIndex_ = ts.camIndex;
         backend_ = ts.backend;
         phoneActive_ = ts.phone;
+        phoneApp_ = ts.phoneApp;
         phoneUrlNow_ = ts.phoneUrl;
         phoneError_ = ts.phoneError;
         phoneConnecting_ = ts.phoneConnecting;
@@ -627,7 +633,7 @@ private:
         text(f_.regular, T("ÖNE ÇIKANLAR", "FEATURED"), 1012, 168, 16, { 160, 160, 170, 255 });
         // Once yeni oyunlar (son eklenenler), sonra yakinda gelecekler; ana sayfada zaten gorunenler haric
         std::vector<const GameInfo*> feat;
-        for (const char* id : { "golf", "archery", "tabletennis", "bowling", "dodge", "balloon" }) {
+        for (const char* id : { "aeroroad", "archery", "tabletennis", "bowling", "dodge", "balloon" }) {
             const GameInfo* g = findGame(id);
             if (!g || g == last || g == other) continue;
             feat.push_back(g);
@@ -641,18 +647,49 @@ private:
         }
     }
 
+    // Metro tarzi yuvarlak ok butonu: koyu daire, beyaz cerceve, ortada ok (dir: -1 sol, 1 sag)
+    bool arrowButton(const char* id, Vector2 c, int dir) {
+        const float R = 26;
+        Rectangle hit = { c.x - R - 10, c.y - R - 10, 2 * R + 20, 2 * R + 20 };
+        bool hov = ui_.hovered(hit);
+        DrawCircleV(c, R, hov ? accent_ : Color{ 32, 54, 82, 235 });
+        DrawRing(c, R - 2.5f, R, 0, 360, 48, WHITE);
+        float d = static_cast<float>(dir);
+        DrawLineEx({ c.x - 9 * d, c.y }, { c.x + 9 * d, c.y }, 3.5f, WHITE);                 // ok govdesi
+        DrawLineEx({ c.x + 10 * d, c.y }, { c.x + 1 * d, c.y - 9 }, 3.5f, WHITE);            // ok ucu
+        DrawLineEx({ c.x + 10 * d, c.y }, { c.x + 1 * d, c.y + 9 }, 3.5f, WHITE);
+        return ui_.select(id, hit);
+    }
+
     void gamesTab() {
         text(f_.regular, T("Yüklü oyunlar", "Installed games"), 40, 168, 22, { 170, 170, 180, 255 });
-        int i = 0;
-        for (const auto& g : catalog()) {
-            if (!g.installed) continue;
-            Rectangle r = { 40.f + (i % 3) * 400, 206.f + (i / 3) * 220, 380, 200 };
-            if (gameTile(g.id, r, g.title(), 28, bestText(g.id))) startGame(g.id);
-            ++i;
+        std::vector<const GameInfo*> list;
+        for (const auto& g : catalog()) if (g.installed) list.push_back(&g);
+        const int cols = 3, rowsPer = 2, per = cols * rowsPer;
+        const int total = static_cast<int>(list.size()) + 1;            // + "Daha fazla oyun"
+        const int pages = (total + per - 1) / per, maxPage = pages - 1;
+        // sag/sol: PageUp/PageDown, fare tekerlegi, kumanda LB/RB, ekrandaki yuvarlak oklar
+        if (IsKeyPressed(KEY_PAGE_DOWN) || GetMouseWheelMove() < 0 || IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_TRIGGER_1)) gamesPage_++;
+        if (IsKeyPressed(KEY_PAGE_UP) || GetMouseWheelMove() > 0 || IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_TRIGGER_1)) gamesPage_--;
+        gamesPage_ = std::clamp(gamesPage_, 0, (std::max)(0, maxPage));
+        const float x0 = 78;
+        for (int i = gamesPage_ * per; i < (std::min)(total, (gamesPage_ + 1) * per); ++i) {
+            int k = i - gamesPage_ * per;
+            Rectangle r = { x0 + (k % cols) * 380, 206.f + (k / cols) * 220, 360, 200 };
+            if (i < static_cast<int>(list.size())) {
+                const GameInfo& g = *list[i];
+                if (gameTile(g.id, r, g.title(), 28, bestText(g.id))) startGame(g.id);
+            } else {
+                r.width = 200;
+                drawTile(f_, r, ColorAlpha(accent_, 0.6f), T("Daha fazla oyun", "More games"), Icon::Store, ui_.hovered(r));
+                if (ui_.select("games_more", r)) tab_ = Tab::Store;
+            }
         }
-        Rectangle more = { 40.f + (i % 3) * 400, 206.f + (i / 3) * 220, 200, 200 };
-        drawTile(f_, more, ColorAlpha(accent_, 0.6f), T("Daha fazla oyun", "More games"), Icon::Store, ui_.hovered(more));
-        if (ui_.select("games_more", more)) tab_ = Tab::Store;
+        if (gamesPage_ > 0 && arrowButton("games_left", { 40, 416 }, -1)) gamesPage_--;
+        if (gamesPage_ < maxPage && arrowButton("games_right", { x0 + 3 * 380 + 22, 416 }, 1)) gamesPage_++;
+        if (pages > 1)   // sayfa noktalari
+            for (int p = 0; p < pages; ++p)
+                DrawCircleV({ VW / 2.f - (pages - 1) * 12.f + p * 24.f, 648 }, p == gamesPage_ ? 6.f : 4.f, p == gamesPage_ ? WHITE : Color{ 255, 255, 255, 90 });
     }
 
     void storeTab() {
@@ -685,7 +722,7 @@ private:
             { "set_phone", T("Telefon kamerası", "Phone camera"), Icon::Phone },
             { "set_lang", "Dil / Language", Icon::Globe },
             { "set_voice", std::string(T("Sesli komut: ", "Voice: ")) + (s_.voice ? T("Açık", "On") : T("Kapalı", "Off")), Icon::Mic },
-            { "set_upper", std::string(T("Sadece üst vücut: ", "Upper body only: ")) + (s_.upperOnly ? T("Açık", "On") : T("Kapalı", "Off")), Icon::Avatar },
+            { "set_upper", std::string(T("Oturarak oyna: ", "Seated mode: ")) + (s_.upperOnly ? T("Açık", "On") : T("Kapalı", "Off")), Icon::Avatar },
             { "set_full", IsWindowFullscreen() || IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) ? T("Pencere modu", "Windowed") : T("Tam ekran", "Full screen"), Icon::Play },
             { "set_reset", T("Ayarları sıfırla", "Reset settings"), Icon::Reset },
             { "set_quit", T("Kapat", "Quit"), Icon::Power },
@@ -706,7 +743,7 @@ private:
                 toast(std::string(T("Kontrol eli: ", "Control hand: ")) + Ui::handModeName(s_.hand));
                 break;
             case 4: startCalibration(); break;
-            case 5: phoneInput_ = s_.phoneUrl.empty() ? phoneInput_ : shortUrl(s_.phoneUrl); go(Scene::Phone); break;
+            case 5: go(Scene::Phone); break;
             case 6: go(Scene::PickLanguage); break;
             case 7:
                 s_.voice = !s_.voice;
@@ -716,7 +753,7 @@ private:
             case 8:
                 s_.upperOnly = !s_.upperOnly;
                 s_.save();
-                toast(s_.upperOnly ? T("Bacaklar artık algılanmıyor (oturarak ya da yakından oynayabilirsin)", "Legs are no longer tracked (play seated or up close)")
+                toast(s_.upperOnly ? T("Oturarak oynama açık: bacaklar kullanılmıyor", "Seated mode on: legs are not used")
                                    : T("Tüm vücut algılanıyor", "Full body tracking"));
                 break;
             case 9: ToggleBorderlessWindowed(); break;
@@ -737,7 +774,7 @@ private:
         info(466, "Dil / Language", s_.lang == LANG_EN ? "English" : "Türkçe");
         info(408, T("Kalibrasyon", "Calibration"), s_.calValid ? std::string(T("Sana özel", "Personal")) : std::string(T("Varsayılan", "Default")));
         info(524, T("Sesli komut", "Voice commands"), voiceState());
-        text(f_.regular, "Kinext 1.4.8", ix, 600, 18, { 120, 120, 130, 255 });
+        text(f_.regular, "Ataby Kinext " KINEXT_VERSION, ix, 600, 18, { 120, 120, 130, 255 });
         text(f_.regular, T("Microsoft ile bağlantılı değildir", "Not affiliated with Microsoft"), ix, 624, 16, { 110, 110, 120, 255 });
     }
 
@@ -928,62 +965,26 @@ private:
         const float x = 60;
         Color dim = { 170, 170, 180, 255 };
 
-        text(f_.bold, T("Yol 1: Telefonu webcam gibi kullanan uygulama", "Option 1: An app that turns your phone into a webcam"), x, 140, 24, WHITE);
+        // Kinext Camera uygulamasi: telefonda bu 6 haneli kodu gir (ayni Wi-Fi)
+        if (phoneApp_) {
+            text(f_.bold, T("Kinext Camera bağlı: ", "Kinext Camera connected: ") + phoneUrlNow_ + "   ·   " +
+                 std::to_string(static_cast<int>(fps_)) + " FPS", x, 96, 22, { 120, 220, 120, 255 });
+        } else {
+            std::string code = s_.phoneCode.size() == 6 ? s_.phoneCode.substr(0, 3) + " " + s_.phoneCode.substr(3) : s_.phoneCode;
+            text(f_.bold, T("En kolayı: Kinext Camera uygulamasında bu kodu gir  ", "Easiest: enter this code in the Kinext Camera app  "), x, 96, 22, accent_);
+            float cw = textWidth(f_.bold, T("En kolayı: Kinext Camera uygulamasında bu kodu gir  ", "Easiest: enter this code in the Kinext Camera app  "), 22);
+            text(f_.bold, code, x + cw, 92, 30, WHITE);
+        }
+
+        text(f_.bold, T("Başka yol: Telefonu webcam gibi kullanan uygulama", "Alternative: An app that turns your phone into a webcam"), x, 140, 24, WHITE);
         text(f_.regular, T("Windows Telefon Bağlantısı, DroidCam ya da Iriun telefonunu bilgisayarda normal bir", "Windows Phone Link, DroidCam or Iriun make your phone show up as a regular webcam"), x, 176, 20, dim);
         text(f_.regular, T("webcam gibi gösterir. Kurduktan sonra Ayarlar → Kamera ile seçmen yeterli.", "on your PC. After installing, just pick it in Settings → Camera."), x, 202, 20, dim);
 
-        text(f_.bold, T("Yol 2: Wi-Fi üzerinden (IP Webcam vb.)", "Option 2: Over Wi-Fi (IP Webcam, etc.)"), x, 262, 24, WHITE);
-        text(f_.regular, T("Telefona IP Webcam (Android) gibi bir uygulama kur ve sunucuyu başlat. Ekranda yazan", "Install an app like IP Webcam (Android) and start its server. Type the address it"), x, 298, 20, dim);
-        text(f_.regular, T("adresi aşağıya yaz (ör. 192.168.1.35:8080). Telefon ve bilgisayar aynı Wi-Fi'da olmalı.", "shows below (e.g. 192.168.1.35:8080). The phone and PC must be on the same Wi-Fi."), x, 324, 20, dim);
-
-        // Adres alani (klavye ile yazilir, Ctrl+V yapistirir, Enter baglanir)
-        Rectangle field = { x, 372, 640, 64 };
-        bool fieldHover = ui_.hovered(field);
-        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) phoneEditing_ = fieldHover;
-        int ch;
-        while ((ch = GetCharPressed()) > 0) {
-            phoneEditing_ = true;
-            if (ch >= 32 && ch < 127 && phoneInput_.size() < 120) phoneInput_ += static_cast<char>(ch);
-        }
-        if ((IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) && !phoneInput_.empty()) phoneInput_.pop_back();
-        if ((IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL)) && IsKeyPressed(KEY_V)) {
-            const char* clip = GetClipboardText();
-            if (clip) for (const char* c = clip; *c && phoneInput_.size() < 120; ++c) if (*c >= 32 && *c < 127) phoneInput_ += *c;
-        }
-        DrawRectangleRec(field, { 40, 40, 46, 255 });
-        DrawRectangleLinesEx(field, 2, phoneEditing_ ? accent_ : Color{ 90, 90, 100, 255 });
-        std::string shown = phoneInput_.empty() && !phoneEditing_ ? "192.168.1.35:8080" : phoneInput_;
-        text(f_.regular, shown, field.x + 18, field.y + 16, 30, phoneInput_.empty() ? Color{ 110, 110, 120, 255 } : WHITE);
-        if (phoneEditing_ && std::fmod(time_, 1.f) < 0.55f) {
-            float cx = field.x + 18 + textWidth(f_.regular, phoneInput_, 30) + 2;
-            DrawRectangleRec({ cx, field.y + 14, 3, 36 }, WHITE);
-        }
-
-        Rectangle connect = { x + 660, 372, 200, 64 };
-        drawTile(f_, connect, accent_, "", Icon::None, ui_.hovered(connect));
-        textCenter(f_.regular, phoneConnecting_ ? T("Bağlanıyor…", "Connecting…") : T("Bağlan", "Connect"), connect.x + connect.width / 2, connect.y + 17, 26, WHITE);
-        bool doConnect = ui_.select("phone_connect", connect) || IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER);
-        if (doConnect && !phoneConnecting_ && !phoneInput_.empty()) {
-            tracker_.selectPhone(phoneInput_);
-            phonePending_ = true;
-            phoneEditing_ = false;
-        }
-
-        // Durum
-        float sy = 460;
-        if (phoneConnecting_) {
-            text(f_.regular, T("Bağlanıyor: ", "Connecting: ") + MjpegLabel(phoneInput_), x, sy, 22, { 220, 220, 228, 255 });
-        } else if (!phoneError_.empty()) {
-            text(f_.regular, translateError(phoneError_), x, sy, 22, { 255, 130, 110, 255 });
-            phonePending_ = false;
-        } else if (phoneActive_) {
-            text(f_.regular, T("Bağlandı: ", "Connected: ") + shortUrl(phoneUrlNow_) + "   ·   " + std::to_string(static_cast<int>(fps_)) + " FPS", x, sy, 22, { 120, 220, 120, 255 });
-            if (phonePending_) {   // basarili baglantiyi kaydet: program acilinca yine telefona baglanir
-                s_.phoneUrl = phoneUrlNow_; s_.usePhone = true; s_.save();
-                phonePending_ = false;
-                toast(T("Telefon kamerası bağlandı", "Phone camera connected"));
-            }
-        }
+        // Kinext Camera durumu (IP ile baglanma kaldirildi: sadece kod)
+        float sy = 280;
+        text(f_.bold, T("Kinext Camera nasıl bağlanır?", "How to connect Kinext Camera"), x, sy - 20, 24, WHITE);
+        text(f_.regular, T("1. Telefona Kinext Camera'yı kur ve aç.  2. Telefon ve bilgisayar aynı Wi-Fi'da olsun.", "1. Install and open Kinext Camera.  2. Keep the phone and PC on the same Wi-Fi."), x, sy + 16, 20, dim);
+        text(f_.regular, T("3. Yukarıdaki 6 haneli kodu uygulamaya gir. Bağlantı kendiliğinden kurulur.", "3. Enter the 6-digit code above in the app. It connects by itself."), x, sy + 42, 20, dim);
 
         // Canli onizleme: maskot hareket ediyorsa goruntu geliyor demektir
         Rectangle stage = { 960, 140, 260, 360 };
@@ -1080,7 +1081,7 @@ private:
         static const Skeleton none{};
         const Skeleton& b1 = engaged_[0] ? body_ : none;
         const Skeleton& b2 = need == 2 && engaged_[1] ? body2_ : none;
-        GameContext ctx{ f_, ui_, accent_, s_.avatar, dt, b1, time_, s_.hand, need == 2 ? &b2 : &body2_, players_ };
+        GameContext ctx{ f_, ui_, accent_, s_.avatar, dt, b1, time_, s_.hand, need == 2 ? &b2 : &body2_, players_, s_.upperOnly };
         GameAction a = current_->frame(ctx);
         bool waiting = false;
         for (int k = 0; k < need; ++k) waiting |= !engaged_[k];
@@ -1114,8 +1115,10 @@ private:
     float time_ = 0, fade_ = 1.f, fps_ = 0, toastTime_ = 0;
     int camIndex_ = -1;
     // telefon kamerasi
+    bool phoneApp_ = false;   // iskelet Kinext Camera telefon uygulamasindan geliyor
     bool phoneActive_ = false, phoneConnecting_ = false, phonePending_ = false, phoneEditing_ = false;
     std::string phoneUrlNow_, phoneError_, phoneInput_;
+    int gamesPage_ = 0;
     // kalibrasyon
     struct CalSample { float t; Vector2 rel; };
     int calStep_ = 0, calSideLocked_ = -1;
@@ -1141,7 +1144,7 @@ int main() {
     ChangeDirectory(GetApplicationDirectory());
 
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT | FLAG_MSAA_4X_HINT);
-    InitWindow(VW, VH, "Kinext 1.4.8");
+    InitWindow(VW, VH, "Ataby Kinext " KINEXT_VERSION);
     SetWindowMinSize(640, 360);
     SetTargetFPS(60);
     SetExitKey(KEY_NULL);   // ESC pencereyi kapatmasin, menude geri gitsin
@@ -1173,8 +1176,14 @@ int main() {
     // Takip modeli: RTMPose (en hassas) > MoveNet Thunder > MoveNet Lightning
     std::string model = FileExists("models/rtmpose_m.onnx") ? "models/rtmpose_m.onnx"
                       : FileExists("models/movenet_thunder.onnx") ? "models/movenet_thunder.onnx" : "models/movenet_lightning.onnx";
+    // Kinext Camera telefon uygulamasi icin 6 haneli eslesme kodu: bir kez uretilir, ayarlarda kalir
+    if (settings.phoneCode.size() != 6) {
+        std::random_device rd;
+        settings.phoneCode = std::to_string(100000 + rd() % 900000);
+        settings.save();
+    }
     bool trackerOk = tracker.start(model, settings.camera);
-    if (trackerOk && settings.usePhone && !settings.phoneUrl.empty()) tracker.selectPhone(settings.phoneUrl);   // son kullanilan telefon
+    tracker.setPhoneCode(settings.phoneCode);
 
     // 3D karakter modelleri: pencere acilir acilmaz, cizimden once yukle
     BeginDrawing();

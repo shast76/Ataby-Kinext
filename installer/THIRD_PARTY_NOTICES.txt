@@ -1,4 +1,4 @@
-Kinext 1.1 - Ucuncu taraf yazilim bildirimleri / Third-party notices
+Ataby Kinext - Ucuncu taraf yazilim bildirimleri / Third-party notices
 =====================================================================
 
 Kinext, Microsoft ile baglantili degildir. "Kinect" ve "Xbox", Microsoft
@@ -31,3 +31,7 @@ Kenney Furniture Kit - Kenney (www.kenney.nl) - CC0 1.0
 Bowling Ball and Pins - DeplorableMountaineer (itch.io) - CC0 1.0
 Frutiger Aero Avatar - NeoStraatos (Sketchfab) - CC BY 4.0 - modified (simplified, recolored, animated)
 Game Ready Table Tennis Asset Pack - oxygen3d (itch.io)
+KayKit Adventurers & Character Animations - Kay Lousberg (kaylousberg.itch.io) - CC0 1.0
+Stylized Nature MegaKit - Quaternius (quaternius.com) - CC0 1.0
+Kenney Car Kit, City Kit (Industrial), Racing Kit - Kenney (www.kenney.nl) - CC0 1.0 - converted for Aero Road
+Poppins font (Aero City billboard image) - Indian Type Foundry - SIL Open Font License 1.1

@@ -2,16 +2,17 @@
 setlocal enabledelayedexpansion
 chcp 65001 >nul
 rem ============================================================================
-rem  Kinext 1.4.5 - kurulum sihirbazi olusturucu
+rem  Kinext - kurulum sihirbazi olusturucu
 rem  1) Visual Studio'da kinext_dashboard.exe'yi Release olarak derleyin
 rem  2) Inno Setup 6 ya da 7'yi kurun: https://jrsoftware.org/isdl.php
-rem  3) Bu dosyaya cift tiklayin. Sonuc: installer\Output\Kinext-1.4.5-Setup.exe
+rem  3) Bu dosyaya cift tiklayin. Sonuc: installer\Output\Ataby-Kinext-%KVER%-Setup.exe
 rem ============================================================================
 
 set "ROOT=%~dp0.."
 set "BUILD=%ROOT%\out\build"
 set "DIST=%ROOT%\dist"
 set "HERE=%~dp0"
+if not defined KVER for /f "tokens=3 delims= " %%v in ('findstr /b /c:"#define AppVersion" "%~dp0kinext.iss"') do set "KVER=%%~v"
 
 echo.
 echo  Kinext kurulum sihirbazi hazirlaniyor...
@@ -84,7 +85,7 @@ if not "!ERR!"=="0" (
 )
 
 echo.
-echo  TAMAM: %HERE%Output\Kinext-1.4.5-Setup.exe
+echo  TAMAM: %HERE%Output\Ataby-Kinext-%KVER%-Setup.exe
 echo.
 explorer "%HERE%Output"
 pause

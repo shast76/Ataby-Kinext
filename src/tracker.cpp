@@ -1,6 +1,7 @@
 #include "tracker.hpp"
 #include "camera.hpp"
 #include "pose.hpp"
+#include "phone_skeleton.hpp"
 #include <atomic>
 #include <cmath>
 #include <filesystem>
@@ -22,6 +23,7 @@ struct Tracker::Impl {
     mutable std::mutex mutex;
     TrackerState shared;
     std::string error;
+    PhoneSkeletonReceiver phoneApp;      // "Kinext Camera" telefon uygulamasi (iskelet telefonda)
 
     void loop() {
         SkeletonFilter filter;
@@ -31,6 +33,8 @@ struct Tracker::Impl {
         std::vector<PersonPose> people;
         cv::Mat frame;
         auto last = std::chrono::steady_clock::now();
+        bool usingApp = false;
+        unsigned appSeq = 0;
         float fps = 0;
         while (run) {
             int req = requestedCamera.exchange(-1);
@@ -48,6 +52,43 @@ struct Tracker::Impl {
                 std::lock_guard<std::mutex> lock(mutex);
                 shared.phoneConnecting = false;
                 shared.phoneError = ok ? "" : cams.phoneError();
+            }
+
+            // ---- Kinext Camera uygulamasi: iskelet telefonda cikarildi, model calistirmaya gerek yok ----
+            {
+                Keypoints pk{};
+                int pw = 0, ph = 0;
+                unsigned seq = 0;
+                if (phoneApp.latest(pk, pw, ph, seq)) {
+                    if (!usingApp) { filter.reset(); usingApp = true; last = std::chrono::steady_clock::now(); }
+                    if (seq == appSeq) { std::this_thread::sleep_for(std::chrono::milliseconds(2)); continue; }
+                    appSeq = seq;
+                    auto tnow = std::chrono::steady_clock::now();
+                    float adt = std::chrono::duration<float>(tnow - last).count();
+                    last = tnow;
+                    Skeleton sk = filter.apply(toKinect(pk), adt);
+                    Skeleton n = sk;
+                    for (auto& j : n.joints) { j.x = 1.f - j.x / pw; j.y = j.y / ph; }   // 0-1, aynali
+                    std::lock_guard<std::mutex> lock(mutex);
+                    shared.skeleton = n;
+                    shared.players[0] = n; shared.players[1] = Skeleton{};
+                    shared.playerCount = n.valid ? 1 : 0;
+                    shared.multiplayer = false;
+                    shared.running = true;
+                    shared.fps = phoneApp.fps();
+                    shared.phone = true;
+                    shared.phoneApp = true;
+                    shared.phoneUrl = "Kinext Camera" + (phoneApp.phoneName().empty() ? std::string() : " (" + phoneApp.phoneName() + ")");
+                    continue;
+                }
+                if (usingApp) {   // uygulama sustu: bilgisayar kamerasina geri don
+                    usingApp = false;
+                    filter.reset();
+                    std::lock_guard<std::mutex> lock(mutex);
+                    shared.phoneApp = false;
+                    shared.phone = cams.usingPhone();
+                    shared.phoneUrl = cams.phoneUrl();
+                }
             }
 
             if (!cams.read(frame)) {
@@ -193,6 +234,7 @@ bool Tracker::start(const std::string& modelPath, int preferredCamera) {
     } catch (const std::exception&) {
         impl_->multi.reset();
     }
+    impl_->phoneApp.start();   // port doluysa telefon uygulamasi olmadan devam
     impl_->run = true;
     impl_->worker = std::thread([this] { impl_->loop(); });
     return true;
@@ -202,6 +244,7 @@ void Tracker::stop() {
     if (!impl_) return;
     impl_->run = false;
     if (impl_->worker.joinable()) impl_->worker.join();
+    impl_->phoneApp.stop();
 }
 
 TrackerState Tracker::state() const {
@@ -225,6 +268,8 @@ void Tracker::selectPhone(const std::string& address) {
     impl_->shared.phoneError.clear();
     impl_->shared.phoneConnecting = true;
 }
+
+void Tracker::setPhoneCode(const std::string& code) { impl_->phoneApp.setCode(code); }
 
 void Tracker::setMultiplayer(bool on) { impl_->wantMulti = on; }
 bool Tracker::multiplayerAvailable() const { return impl_->multi != nullptr; }

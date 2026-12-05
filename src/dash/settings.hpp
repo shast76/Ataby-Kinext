@@ -26,6 +26,7 @@ struct Settings {
     // Telefon kamerasi (IP Webcam vb.): bos degilse kamera yerine bu adres kullanilir
     std::string phoneUrl;
     bool usePhone = false;
+    std::string phoneCode;   // Kinext Camera eslesme kodu (6 hane), ilk acilista uretilir
     bool voice = false;                  // sesli komutlar
     bool upperOnly = false;              // sadece ust vucut: bacaklar kameradan alinmaz
     std::string name;
@@ -82,6 +83,7 @@ struct Settings {
                 else if (k == "cal_bry") calBRy = std::stof(v);
                 else if (k == "phone_url") phoneUrl = v;
                 else if (k == "use_phone") usePhone = v == "1";
+                else if (k == "phone_code") phoneCode = v;
                 else if (k == "voice") voice = v == "1";
                 else if (k == "upper_only") upperOnly = v == "1";
                 else if (k == "name" && !v.empty()) name = v;
@@ -110,6 +112,7 @@ struct Settings {
             << "cal_brx=" << calBRx << "\n" << "cal_bry=" << calBRy << "\n"
             << "phone_url=" << phoneUrl << "\n"
             << "use_phone=" << (usePhone ? 1 : 0) << "\n"
+            << "phone_code=" << phoneCode << "\n"
             << "voice=" << (voice ? 1 : 0) << "\n"
             << "upper_only=" << (upperOnly ? 1 : 0) << "\n"
             << "name=" << name << "\n"

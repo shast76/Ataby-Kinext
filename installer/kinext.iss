@@ -1,10 +1,10 @@
-﻿; Kinext 1.4.8 - kurulum sihirbazi (Inno Setup 6.4+ ya da 7)
+﻿; Kinext 1.5.0 - kurulum sihirbazi (Inno Setup 6.4+ ya da 7)
 ; Dogrudan derlemeyin: once build_installer.bat calistirilir, o "dist" klasorunu hazirlayip bu betigi derler.
 
-#define AppName      "Kinext"
-#define AppVersion   "1.4.8"
+#define AppName      "Ataby Kinext"
+#define AppVersion   "1.5.0"
 #define AppPublisher "Ataby"
-#define AppURL       "https://github.com/shast76/Project-Kinext"
+#define AppURL       "https://github.com/shast76/Ataby-Kinext"
 #define AppExe       "kinext_dashboard.exe"
 ; Visual C++ calisma zamani paketi varsa kuruluma eklenir
 #define HaveRedist   FileExists(AddBackslash(SourcePath) + "redist\vc_redist.x64.exe")
@@ -29,7 +29,7 @@ WizardStyle=modern
 WizardImageFile=wizard_image.bmp,wizard_image_2x.bmp
 WizardSmallImageFile=wizard_small.bmp,wizard_small_2x.bmp
 OutputDir=Output
-OutputBaseFilename=Kinext-{#AppVersion}-Setup
+OutputBaseFilename=Ataby-Kinext-{#AppVersion}-Setup
 Compression=lzma2/ultra64
 SolidCompression=yes
 ; Sadece 64 bit Windows 10/11 (ONNX Runtime ve DirectML 64 bit)

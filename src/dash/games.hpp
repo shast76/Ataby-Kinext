@@ -18,6 +18,7 @@ struct GameContext {
     // Iki kisilik mod: body ekranda soldaki (1. oyuncu), body2 sagdaki (2. oyuncu)
     const Skeleton* body2 = nullptr;
     int players = 1;
+    bool seated = false;      // oturarak oyna: bacak/kalca kullanilmaz
 };
 
 enum class GameAction { None, Restart, Exit };
@@ -53,7 +54,7 @@ inline const std::vector<GameInfo>& catalog() {
         { "bowling", "Bowling",      "Bowling",      "Kolunu savur, lobutları devir",       "Swing your arm, knock pins down",     true  },
         { "tabletennis", "Masa Tenisi", "Table Tennis", "Raketini savur, rakibini geç",     "Swing your paddle, beat your rival",  true  },
         { "archery", "Okçuluk", "Archery", "Yayını ger, nişan al, tam ortadan vur", "Draw your bow, aim, hit the bullseye", true  },
-        { "golf", "Golf", "Golf", "Sopanı savur, topu deliğe sok", "Swing your club, sink the putt", true  },
+        { "aeroroad", "Aero Road", "Aero Road", "Hayali direksiyonla sür, sonunda paralel park et", "Steer an imaginary wheel, then parallel park", true  },
     };
     return list;
 }
@@ -136,6 +137,12 @@ inline void drawCover(const std::string& id, Rectangle r, float time, Color acce
         DrawLineEx({ rx(0.6f), ry(0.72f) }, { rx(0.6f), ry(0.3f) }, u * 0.012f, WHITE);
         DrawTriangle({ rx(0.6f), ry(0.3f) }, { rx(0.6f), ry(0.42f) }, { rx(0.75f), ry(0.36f) }, { 255, 70, 120, 255 });
         DrawCircleV({ rx(0.35f), ry(0.62f) }, u * 0.04f, WHITE);
+    } else if (id == "aeroroad") {
+        DrawRectangleGradientV(static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(r.width), static_cast<int>(r.height), { 40, 160, 240, 255 }, { 180, 235, 255, 255 });
+        DrawRectangleRec({ r.x, ry(0.62f), r.width, r.height * 0.38f }, { 120, 210, 80, 255 });
+        DrawTriangle({ rx(0.47f), ry(0.62f) }, { rx(0.1f), r.y + r.height }, { rx(0.9f), r.y + r.height }, { 80, 86, 100, 255 });
+        DrawRing({ rx(0.5f), ry(0.9f) }, u * 0.2f, u * 0.25f, 180, 360, 32, { 40, 44, 56, 255 });
+        DrawCircleV({ rx(0.5f), ry(0.9f) }, u * 0.05f, { 60, 180, 240, 255 });
     } else if (id == "archery") {
         DrawRectangleGradientV(static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(r.width), static_cast<int>(r.height), { 40, 140, 235, 255 }, { 170, 230, 255, 255 });
         DrawRectangleRec({ r.x, ry(0.78f), r.width, r.height * 0.22f }, { 110, 200, 70, 255 });

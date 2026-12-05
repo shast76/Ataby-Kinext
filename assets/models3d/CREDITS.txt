@@ -14,3 +14,12 @@ Changes: split into body/arms, simplified (fewer polygons), recolored, new anima
 Table tennis table, paddle and ball: "Game Ready Table Tennis Asset Pack" by oxygen3d
 https://oxygen3d.itch.io/game-ready-table-tennis-asset-pack
 Converted to .km3 (texture colors baked to vertices) for Kinext.
+
+Aero Road cars, city buildings and race track props (ck_*, ci_*, rk_* files):
+Kenney Car Kit, City Kit (Industrial) and Racing Kit (www.kenney.nl)
+License: Creative Commons Zero v1.0 Universal (CC0) - see LICENSE_Kenney_Furniture.txt (same license)
+Converted to .kt3 for Kinext. rk_tankco.png replaced with an original Aero City billboard
+(text set in Poppins, SIL Open Font License 1.1).
+
+Trees, flowers and plants: Stylized Nature MegaKit by Quaternius (CC0) - see nature/LICENSE_Quaternius_Nature.txt
+3D characters and animations: KayKit Adventurers by Kay Lousberg (CC0) - see ../characters3d/LICENSE_KayKit.txt
