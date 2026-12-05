@@ -43,9 +43,20 @@ Then start **Kinext** from the applications menu, or run `kinext` in a terminal.
 
 ### Windows
 
-**Requirements:** Windows 10/11 64-bit · a webcam or your phone's camera · a DirectX 12 GPU is recommended (tracking falls back to the CPU without one)
-
 Place the camera on top of the TV or at chest height and stand 2–3 m back so your whole body is visible. Raise your hand to get the cursor.
+
+## System requirements
+
+| | Minimum | Recommended |
+|---|---|---|
+| **OS** | Windows 10 64-bit · Debian 12 / Ubuntu 24.04 64-bit | Windows 11 64-bit |
+| **CPU** | 4 cores (Intel Core i5 6th gen / AMD Ryzen 3) | 6 cores or more (Intel Core i5 10th gen / AMD Ryzen 5) |
+| **Memory** | 8 GB RAM | 16 GB RAM |
+| **Graphics** | DirectX 11 / OpenGL 3.3 GPU (Intel HD 620 or similar) | DirectX 12 GPU (NVIDIA GTX 1050 / AMD RX 560 / Intel Iris Xe or better) |
+| **Camera** | 720p webcam at 30 fps, or a phone over Wi-Fi | 1080p webcam at 30 fps, good room lighting |
+| **Space** | 500 MB free disk space · 2 m of room in front of the camera | 2.5–3 m of room in front of the camera |
+
+On Windows, body tracking runs on the GPU through DirectML; without a DirectX 12 GPU it falls back to the CPU and needs a faster processor. On Linux, tracking always runs on the CPU. In a dim room most webcams drop to 15 fps, so turn the lights on for smoother tracking.
 
 ## What's new in 1.4.8 (Demo Release)
 
