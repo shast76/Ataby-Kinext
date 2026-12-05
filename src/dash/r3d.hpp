@@ -535,28 +535,30 @@ inline bool hasTexModel(const std::string& name) { return !texModel(name).prims.
 // Duragan dokulu sahne (agaclar, cicekler, kayalar): isik bir kez hesaplanir, yapraklar bir kez siralanir.
 class Scenery {
 public:
-    void clear() { items_.clear(); built_ = false; }
+    ~Scenery() { if (IsWindowReady()) freeGpu(); }   // pencere kapandiktan sonra GPU kaynagina dokunma
+    void clear() { items_.clear(); built_ = false; bi_ = 0; tris_.clear(); freeGpu(); }
     void add(const std::string& name, Vector3 at, float scale, float yaw = 0.f, Color tint = WHITE) {
         items_.push_back({ name, MatrixMultiply(MatrixMultiply(MatrixScale(scale, scale, scale), MatrixRotateY(yaw)), MatrixTranslate(at.x, at.y, at.z)), tint });
         built_ = false;
     }
     bool empty() const { return items_.empty(); }
     // Isik/sis o anki light() ayarlarindan alinir; ref: isik ve siralama icin goz konumu
-    void build(Vector3 ref) {
-        opaque_.clear(); leaves_.clear();
+    // Sahneyi parca parca kurar (her cagrida en fazla `budget` model); oyun bu sirada yukleme cubugu gosterir.
+    // Donus: ilerleme 0..1 (1 = hazir). Isik/sis o anki light() ayarlarindan alinir; ref: isik ve siralama icin goz.
+    float buildStep(Vector3 ref, int budget = 6) {
+        if (built_) return 1.f;
+        if (bi_ == 0) { opaque_.clear(); leaves_.clear(); opIdx_.clear(); tris_.clear(); }
         Lighting& L = light(); Vector3 keepEye = L.eye; L.eye = ref;
-        std::map<unsigned, size_t> opIdx;
-        struct Tri { float d; unsigned tex; Vtx v[3]; };
-        std::vector<Tri> tris;
-        for (const auto& it : items_) {
+        for (int n = 0; n < budget && bi_ < items_.size(); ++n, ++bi_) {
+            const auto& it = items_[bi_];
             const TexModel& m = texModel(it.name);
             Matrix N = MatrixTranspose(MatrixInvert(it.M));
             for (const auto& p : m.prims) {
                 if (!p.tex.id) continue;
                 Batch* b = nullptr;
                 if (!p.mask) {
-                    auto f = opIdx.find(p.tex.id);
-                    if (f == opIdx.end()) { opIdx[p.tex.id] = opaque_.size(); opaque_.push_back({ p.tex.id, {} }); b = &opaque_.back(); }
+                    auto f = opIdx_.find(p.tex.id);
+                    if (f == opIdx_.end()) { opIdx_[p.tex.id] = opaque_.size(); opaque_.push_back({ p.tex.id, {} }); b = &opaque_.back(); }
                     else b = &opaque_[f->second];
                 }
                 for (size_t i = 0; i + 2 < p.pos.size(); i += 3) {
@@ -564,8 +566,8 @@ public:
                     Vector3 c{};
                     for (int k = 0; k < 3; ++k) {
                         Vector3 P = Vector3Transform(p.pos[i + k], it.M);
-                        const Vector3& n = p.nrm[i + k];
-                        Vector3 q = Vector3Normalize({ n.x * N.m0 + n.y * N.m4 + n.z * N.m8, n.x * N.m1 + n.y * N.m5 + n.z * N.m9, n.x * N.m2 + n.y * N.m6 + n.z * N.m10 });
+                        const Vector3& nn = p.nrm[i + k];
+                        Vector3 q = Vector3Normalize({ nn.x * N.m0 + nn.y * N.m4 + nn.z * N.m8, nn.x * N.m1 + nn.y * N.m5 + nn.z * N.m9, nn.x * N.m2 + nn.y * N.m6 + nn.z * N.m10 });
                         if (p.mask) {   // yaprak kartlari iki yuzlu: isik kameraya bakan yuze gore
                             if (Vector3DotProduct(q, Vector3Subtract(ref, P)) < 0) q = Vector3Negate(q);
                             q = Vector3Normalize(Vector3Add(q, { 0, 0.6f, 0 }));   // yumusak, yukaridan aydinlanan tac
@@ -574,21 +576,40 @@ public:
                         t.v[k] = { P, p.uv[i + k], col };
                         c = Vector3Add(c, P);
                     }
-                    if (p.mask) { t.d = Vector3Distance(ref, Vector3Scale(c, 1.f / 3.f)); tris.push_back(t); }
+                    if (p.mask) { t.d = Vector3Distance(ref, Vector3Scale(c, 1.f / 3.f)); tris_.push_back(t); }
                     else for (int k = 0; k < 3; ++k) b->v.push_back(t.v[k]);
                 }
             }
         }
         L.eye = keepEye;
-        std::sort(tris.begin(), tris.end(), [](const Tri& a, const Tri& b) { return a.d > b.d; });
-        for (const auto& t : tris) {
+        if (bi_ < items_.size()) return 0.9f * static_cast<float>(bi_) / static_cast<float>(items_.size());
+        // Once dokuya, sonra uzakliga gore (arkadan one): ayni dokulu yapraklar tek parca olur.
+        // (Yalnizca uzakliga gore siralamak her doku degisiminde yeni parca acip binlerce kucuk
+        // parca uretiyordu; GPU'ya binlerce ayri mesh yuklenip cizim cok yavasliyordu.)
+        std::sort(tris_.begin(), tris_.end(), [](const Tri& a, const Tri& b) { return a.tex != b.tex ? a.tex < b.tex : a.d > b.d; });
+        for (const auto& t : tris_) {
             if (leaves_.empty() || leaves_.back().tex != t.tex) leaves_.push_back({ t.tex, {} });
             for (int k = 0; k < 3; ++k) leaves_.back().v.push_back(t.v[k]);
         }
-        built_ = true;
+        tris_.clear(); tris_.shrink_to_fit(); opIdx_.clear();
+        built_ = true; bi_ = 0;
+        uploadGpu();
+        return 1.f;
     }
+    void build(Vector3 ref) { while (buildStep(ref, 1 << 30) < 1.f) {} }
     bool built() const { return built_; }
+    // GPU'ya yuklenmis sabit agaclar: her karede koseleri yeniden gondermez (cok daha hizli).
+    // Yukleme olmazsa (or. yazilimsal cizici) eski yontemle cizer.
     void draw() const {
+        if (gpuOk_) {
+            for (const auto& g : gpuOpaque_) DrawMesh(g.mesh, g.mat, MatrixIdentity());
+            rlDrawRenderBatchActive();
+            rlDisableDepthMask();
+            for (const auto& g : gpuLeaves_) DrawMesh(g.mesh, g.mat, MatrixIdentity());
+            rlDrawRenderBatchActive();
+            rlEnableDepthMask();
+            return;
+        }
         for (const auto& b : opaque_) drawBatch(b);
         rlDrawRenderBatchActive();
         rlDisableDepthMask();
@@ -596,10 +617,63 @@ public:
         rlDrawRenderBatchActive();
         rlEnableDepthMask();
     }
+    // Ucgen sayisi (performans olcumu icin)
+    size_t triangles() const {
+        size_t n = 0;
+        for (const auto& b : opaque_) n += b.v.size() / 3;
+        for (const auto& b : leaves_) n += b.v.size() / 3;
+        return n;
+    }
 private:
+    struct GpuBatch { Mesh mesh{}; Material mat{}; };
+    std::vector<GpuBatch> gpuOpaque_, gpuLeaves_;
+    bool gpuOk_ = false;
+    void freeGpu() {
+        for (auto* list : { &gpuOpaque_, &gpuLeaves_ })
+            for (auto& g : *list) { UnloadMesh(g.mesh); MemFree(g.mat.maps); }
+        gpuOpaque_.clear(); gpuLeaves_.clear(); gpuOk_ = false;
+    }
+    void uploadGpu() {
+        freeGpu();
+        if (!IsWindowReady()) return;
+        bool ok = true;
+        auto make = [&](const std::vector<Batch>& src, std::vector<GpuBatch>& dst) {
+            for (const auto& b : src) {
+                if (b.v.empty()) continue;
+                GpuBatch g;
+                Mesh& m = g.mesh;
+                m.vertexCount = static_cast<int>(b.v.size());
+                m.triangleCount = m.vertexCount / 3;
+                m.vertices = static_cast<float*>(MemAlloc(sizeof(float) * 3 * m.vertexCount));
+                m.texcoords = static_cast<float*>(MemAlloc(sizeof(float) * 2 * m.vertexCount));
+                m.colors = static_cast<unsigned char*>(MemAlloc(4 * m.vertexCount));
+                for (int i = 0; i < m.vertexCount; ++i) {
+                    const Vtx& v = b.v[i];
+                    m.vertices[i * 3] = v.p.x; m.vertices[i * 3 + 1] = v.p.y; m.vertices[i * 3 + 2] = v.p.z;
+                    m.texcoords[i * 2] = v.uv.x; m.texcoords[i * 2 + 1] = v.uv.y;
+                    m.colors[i * 4] = v.c.r; m.colors[i * 4 + 1] = v.c.g; m.colors[i * 4 + 2] = v.c.b; m.colors[i * 4 + 3] = v.c.a;
+                }
+                UploadMesh(&m, false);
+                if (m.vboId == nullptr || m.vboId[0] == 0) ok = false;
+                g.mat = LoadMaterialDefault();
+                Texture2D t{}; t.id = b.tex; t.width = t.height = 1; t.mipmaps = 1; t.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+                g.mat.maps[MATERIAL_MAP_DIFFUSE].texture = t;
+                dst.push_back(g);
+            }
+        };
+        make(opaque_, gpuOpaque_);
+        make(leaves_, gpuLeaves_);
+        gpuOk_ = ok && !(gpuOpaque_.empty() && gpuLeaves_.empty());
+        if (!gpuOk_) freeGpu();
+    }
+public:
     struct Item { std::string name; Matrix M; Color tint; };
     struct Vtx { Vector3 p; Vector2 uv; Color c; };
     struct Batch { unsigned tex; std::vector<Vtx> v; };
+    struct Tri { float d; unsigned tex; Vtx v[3]; };
+    size_t bi_ = 0;
+    std::map<unsigned, size_t> opIdx_;
+    std::vector<Tri> tris_;
     static void drawBatch(const Batch& b) {
         const size_t CH = 3000;   // bir parti dolunca doku sifirlanmasin diye parcalara bolunur
         for (size_t s = 0; s < b.v.size(); s += CH) {

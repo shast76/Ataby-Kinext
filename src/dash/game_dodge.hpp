@@ -64,7 +64,14 @@ public:
         L.eye = eye; L.sun = Vector3Normalize({ 0.2f, 1.f, -0.4f }); L.fill = Vector3Normalize({ 0.f, 0.3f, 1.f });
         L.ambient = 0.55f; L.sunK = 0.55f; L.fillK = 0.22f; L.specK = 0.7f; L.shininess = 30.f;
         L.fogColor = { 178, 228, 255, 255 }; L.fogStart = 22.f; L.fogEnd = 70.f;
-        if (!valley_.built()) buildValley();
+        if (!valley_.built()) {   // agir sahne: parca parca kurulur, bu sirada yukleme ekrani
+            if (valley_.empty()) buildValley();
+            Color keepFog = L.fogColor;
+            L.fogColor.a = 0;   // kamera hareket ettigi icin sissiz pisirilir
+            float prog = valley_.buildStep({ 0, 2.1f, -3.4f });
+            L.fogColor = keepFog;
+            if (!valley_.built()) { aero::endKeepAlpha(); loadingScreen(c, prog, T("Engelden Kaç", "Dodge")); return GameAction::None; }
+        }
 
         r3d::beginScene(cam);
         drawRoad(c.accent);
@@ -114,27 +121,23 @@ private:
         valley_.clear();
         std::mt19937 r(5);
         auto U = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(r); };
-        const char* trees[] = { "CommonTree_1", "CommonTree_3", "CommonTree_5", "Pine_2", "Pine_5" };
+        // hafif agaclar (CommonTree_1 cok agir: 6000+ ucgen); dis sira seyrek
+        const char* trees[] = { "CommonTree_3", "CommonTree_5", "Pine_5", "Pine_5" };
         for (float side : { -1.f, 1.f }) {
-            for (float z = 0; z < SEG; z += 6.f) {
-                valley_.add(trees[r() % 5], { side * U(4.6f, 6.f), 0, z + U(0, 3.f) }, U(0.42f, 0.55f), U(0, 6.28f));
-                valley_.add(trees[r() % 5], { side * U(8.f, 12.f), 0, z + U(0, 5.f) }, U(0.5f, 0.65f), U(0, 6.28f));
-            }
-            for (float z = 0; z < SEG; z += 3.f)
+            for (float z = 0; z < SEG; z += 6.f)
+                valley_.add(trees[r() % 4], { side * U(4.6f, 6.f), 0, z + U(0, 3.f) }, U(0.42f, 0.55f), U(0, 6.28f));
+            for (float z = 0; z < SEG; z += 12.f)
+                valley_.add(trees[r() % 4], { side * U(8.f, 12.f), 0, z + U(0, 6.f) }, U(0.5f, 0.65f), U(0, 6.28f));
+            for (float z = 0; z < SEG; z += 4.f)
                 valley_.add("Bush_Common_Flowers", { side * U(3.2f, 4.2f), 0, z + U(0, 2.f) }, U(0.45f, 0.65f), U(0, 6.28f));
             const char* small[] = { "Flower_3_Group", "Flower_4_Group", "Grass_Common_Short", "Grass_Wispy_Tall", "Clover_1", "Fern_1" };
             const float scl[] = { 0.24f, 0.22f, 0.28f, 0.25f, 0.28f, 0.3f };
-            for (int i = 0; i < 22; ++i) {
+            for (int i = 0; i < 14; ++i) {
                 int k = static_cast<int>(r() % 6);
                 valley_.add(small[k], { side * U(2.15f, 3.4f), 0, U(0, SEG) }, scl[k] * U(0.8f, 1.2f), U(0, 6.28f));
             }
             valley_.add("Rock_Medium_2", { side * U(6.5f, 7.5f), 0, U(5, 30) }, 0.3f, U(0, 6.28f));
         }
-        // sis sahne kaydikca dogru kalsin diye vadi sissiz pisirilir (uzakta gok rengine yakin acik tonlar)
-        auto& L = r3d::light();
-        Color fog = L.fogColor; L.fogColor.a = 0;
-        valley_.build({ 0, 2.1f, -3.4f });
-        L.fogColor = fog;
     }
 
     void drawRoad(Color accent) {
@@ -157,7 +160,8 @@ private:
         // kayan vadi: parca kendi uzunlugunca tekrarlanir
         if (!r3d::hasTexModel("CommonTree_1")) return;
         float voff = std::fmod(travel_, SEG);
-        for (float base = -SEG; base < 75.f; base += SEG) {
+        for (float base = 0.f; base - voff < 66.f; base += SEG) {
+            if (base - voff + SEG < -4.f) continue;   // tamamen kameranin arkasinda
             rlDrawRenderBatchActive();
             rlPushMatrix();
             rlTranslatef(0, 0, base - voff);

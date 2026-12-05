@@ -7,6 +7,7 @@
 #include <cmath>
 #include <initializer_list>
 #include <string>
+#include <vector>
 
 constexpr int VW = 1280, VH = 720;   // sanal cozunurluk: pencere ne olursa olsun buna gore cizilir
 
@@ -79,6 +80,11 @@ inline Color withAlpha(Color c, float a) { return ColorAlpha(c, std::clamp(a, 0.
 inline Color lighten(Color c, float f) { return ColorBrightness(c, f); }
 inline bool inside(Vector2 p, Rectangle r) { return CheckCollisionPointRec(p, r); }
 
+// Geri: Esc ya da kumandada B
+inline bool backPressed() {
+    return IsKeyPressed(KEY_ESCAPE) || (IsGamepadAvailable(0) && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT));
+}
+
 // --- El imleci + secim sistemi ---
 // Kinect'teki gibi: elini kaldirinca ekranda imlec belirir, bir seyin ustunde tutunca halka dolar ve secilir.
 // Fare de calisir: tiklamak aninda secer.
@@ -131,7 +137,64 @@ public:
         }
         handActive_ = handSeen_ && mouseTime_ <= 0.f;
         cursor_ = handActive_ ? handPos_ : m;
+        updatePad(dt, m);
     }
+
+    // --- Kumanda (Xbox/PC): yon tuslari veya sol cubukla odak, A ile sec, B ile geri ---
+    // Bir onceki karede secilebilir ogelerin listesi tutulur; yon basilinca o yondeki en yakin ogeye gecilir.
+    // Kumanda kullanilirken odaklanan ogenin ortasi "imlec" sayilir: cerceve ve secim mevcut sistemle calisir.
+    void updatePad(float dt, Vector2 mouse) {
+        lastItems_.swap(items_);
+        items_.clear();
+        padA_ = false;
+        if (!IsGamepadAvailable(0)) { padMode_ = false; return; }
+        int dir = -1;   // 0 sol, 1 sag, 2 yukari, 3 asagi
+        if (IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_FACE_LEFT)) dir = 0;
+        else if (IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_FACE_RIGHT)) dir = 1;
+        else if (IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_FACE_UP)) dir = 2;
+        else if (IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_FACE_DOWN)) dir = 3;
+        // sol cubuk: esigi gecince bir adim, basili tutunca 0.35 sn sonra 0.15 sn'de bir tekrar
+        float ax = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_X), ay = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_Y);
+        int sdir = -1;
+        if (std::fabs(ax) > 0.55f || std::fabs(ay) > 0.55f) sdir = std::fabs(ax) > std::fabs(ay) ? (ax < 0 ? 0 : 1) : (ay < 0 ? 2 : 3);
+        if (sdir >= 0) {
+            if (sdir != stickDir_) { dir = sdir; stickRepeat_ = 0.35f; }
+            else if ((stickRepeat_ -= dt) <= 0) { dir = sdir; stickRepeat_ = 0.15f; }
+        }
+        stickDir_ = sdir;
+        bool a = IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
+        if (dir >= 0 || a) padMode_ = true;
+        // el ya da fare hareket edince kumanda modu biter
+        if (handActive_ || mouseTime_ > 0.f) padMode_ = false;
+        if (!padMode_) return;
+        if (lastItems_.empty()) return;
+        const PadItem* cur = nullptr;
+        for (const auto& it : lastItems_) if (it.id == focusId_) cur = &it;
+        if (!cur) {   // odak yoksa: en ust-soldaki oge
+            cur = &lastItems_[0];
+            for (const auto& it : lastItems_)
+                if (it.r.y + it.r.x * 0.3f < cur->r.y + cur->r.x * 0.3f) cur = &it;
+            focusId_ = cur->id;
+        } else if (dir >= 0) {
+            Vector2 c = { cur->r.x + cur->r.width / 2, cur->r.y + cur->r.height / 2 };
+            const Vector2 dv[4] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } };
+            float best = 1e9f; const PadItem* pick = nullptr;
+            for (const auto& it : lastItems_) {
+                if (it.id == cur->id) continue;
+                Vector2 o = { it.r.x + it.r.width / 2 - c.x, it.r.y + it.r.height / 2 - c.y };
+                float along = o.x * dv[dir].x + o.y * dv[dir].y;
+                if (along <= 4.f) continue;
+                float across = std::fabs(o.x * dv[dir].y - o.y * dv[dir].x);
+                float score = along + across * 2.2f;   // ayni hizadakiler oncelikli
+                if (score < best) { best = score; pick = &it; }
+            }
+            if (pick) { cur = pick; focusId_ = pick->id; }
+        }
+        padA_ = a;
+        cursor_ = { cur->r.x + cur->r.width / 2, cur->r.y + cur->r.height / 2 };
+        (void)mouse;
+    }
+    bool padMode() const { return padMode_; }
 
     // Bir alan secildi mi? (el ile tutma ya da fare tiklamasi). id her oge icin benzersiz olmali.
     // Onay penceresi acikken arkadaki ogeler tepki vermesin
@@ -139,6 +202,11 @@ public:
 
     bool select(const std::string& id, Rectangle r, float hold = HOLD) {
         if (blocked_) return false;
+        items_.push_back({ id, r });
+        if (padMode_) {
+            if (id == focusId_ && padA_) { padA_ = false; return true; }
+            return false;
+        }
         // Ustunde durulan oge biraz daha genis sayilir: kenarda titreyen el halkayi sifirlamasin
         bool current = hoverId_ == id;
         Rectangle hit = current ? Rectangle{ r.x - 24, r.y - 24, r.width + 48, r.height + 48 } : r;
@@ -286,6 +354,12 @@ private:
     bool claimed_ = false, clicked_ = false, handActive_ = false, handSeen_ = false;
     std::string hoverId_;
     Vector2 cursor_{}, handPos_{}, lastMouse_{};
+    struct PadItem { std::string id; Rectangle r; };
+    std::vector<PadItem> items_, lastItems_;
+    std::string focusId_;
+    bool padMode_ = false, padA_ = false;
+    int stickDir_ = -1;
+    float stickRepeat_ = 0;
 };
 
 // --- Basit cizim ikonlari (tum ikonlar koddan cizilir) ---

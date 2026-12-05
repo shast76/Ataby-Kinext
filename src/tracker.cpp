@@ -172,7 +172,11 @@ bool Tracker::start(const std::string& modelPath, int preferredCamera) {
     _putenv_s("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0");
 #endif
     try {
-        impl_->pose = std::make_unique<PoseEstimator>(modelPath, true);
+        // RTMPose icin kisi bulucu: ayni klasordeki MoveNet (once Lightning: hizli)
+        auto dir = std::filesystem::path(modelPath).parent_path();
+        std::filesystem::path det = dir / "movenet_lightning.onnx";
+        if (!std::filesystem::exists(det)) det = dir / "movenet_thunder.onnx";
+        impl_->pose = std::make_unique<PoseEstimator>(modelPath, true, det);
     } catch (const std::exception& e) {
         impl_->error = std::string("Model yuklenemedi: ") + e.what();
         return false;

@@ -62,7 +62,14 @@ public:
         L.eye = eye; L.sun = Vector3Normalize({ 0.4f, 1.f, -0.7f }); L.fill = Vector3Normalize({ -0.6f, 0.4f, -0.4f });
         L.ambient = 0.55f; L.sunK = 0.55f; L.fillK = 0.2f; L.specK = 0.6f; L.shininess = 28.f;
         L.fogColor = { 178, 228, 255, 255 }; L.fogStart = 16.f; L.fogEnd = 48.f;
-        if (!park_.built()) buildPark({ 0, 1.3f, -3.4f });
+        if (!park_.built()) {   // agir sahne: parca parca kurulur, bu sirada yukleme ekrani
+            if (park_.empty()) buildPark({ 0, 1.3f, -3.4f });
+            Color keepFog = L.fogColor;
+            
+            float prog = park_.buildStep({ 0, 1.3f, -3.4f });
+            L.fogColor = keepFog;
+            if (!park_.built()) { aero::endKeepAlpha(); loadingScreen(c, prog, T("Balon Patlat", "Balloon Pop")); return GameAction::None; }
+        }
 
         r3d::beginScene(cam);
         drawPark(c.time);
@@ -103,6 +110,7 @@ private:
 
     // Quaternius Nature Kit ile park: arkada agac halkasi, onde cali, cicek, cimen ve kayalar
     void buildPark(Vector3 eye) {
+        (void)eye;
         park_.clear();
         std::mt19937 r(11);
         auto U = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(r); };
@@ -132,7 +140,6 @@ private:
         park_.add("Rock_Medium_2", { 4.6f, 0, 4.2f }, 0.3f, 2.1f);
         park_.add("Rock_Medium_2", { 3.6f, 0, 6.8f }, 0.22f, 4.f);
         for (int i = 0; i < 10; ++i) park_.add("Pebble_Round_1", { U(-2.f, 2.f), 0, U(1.3f, 2.4f) }, U(0.5f, 0.9f), U(0, 6.28f));
-        park_.build(eye);
     }
     void drawPark(float time) {
         for (float z = -6; z < 50; z += 4)   // parcali zemin: sis kose basina hesaplandigi icin

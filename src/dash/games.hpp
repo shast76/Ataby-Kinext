@@ -52,6 +52,8 @@ inline const std::vector<GameInfo>& catalog() {
         { "dodge",   "Engelden Kaç", "Dodge",        "Sağa sola kayarak bloklardan kaç",    "Lean left and right to dodge", true  },
         { "bowling", "Bowling",      "Bowling",      "Kolunu savur, lobutları devir",       "Swing your arm, knock pins down",     true  },
         { "tabletennis", "Masa Tenisi", "Table Tennis", "Raketini savur, rakibini geç",     "Swing your paddle, beat your rival",  true  },
+        { "archery", "Okçuluk", "Archery", "Yayını ger, nişan al, tam ortadan vur", "Draw your bow, aim, hit the bullseye", true  },
+        { "golf", "Golf", "Golf", "Sopanı savur, topu deliğe sok", "Swing your club, sink the putt", true  },
     };
     return list;
 }
@@ -128,6 +130,19 @@ inline void drawCover(const std::string& id, Rectangle r, float time, Color acce
         DrawCircleV({ rx(0.68f), ry(0.34f) }, u * 0.12f, { 200, 40, 50, 255 });
         DrawLineEx({ rx(0.68f), ry(0.34f) }, { rx(0.8f), ry(0.5f) }, u * 0.04f, { 210, 170, 110, 255 });
         DrawCircleV({ rx(0.35f), ry(0.3f) }, u * 0.035f, WHITE);
+    } else if (id == "golf") {
+        DrawRectangleGradientV(static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(r.width), static_cast<int>(r.height), { 40, 140, 235, 255 }, { 170, 230, 255, 255 });
+        DrawRectangleRec({ r.x, ry(0.7f), r.width, r.height * 0.3f }, { 120, 210, 80, 255 });
+        DrawLineEx({ rx(0.6f), ry(0.72f) }, { rx(0.6f), ry(0.3f) }, u * 0.012f, WHITE);
+        DrawTriangle({ rx(0.6f), ry(0.3f) }, { rx(0.6f), ry(0.42f) }, { rx(0.75f), ry(0.36f) }, { 255, 70, 120, 255 });
+        DrawCircleV({ rx(0.35f), ry(0.62f) }, u * 0.04f, WHITE);
+    } else if (id == "archery") {
+        DrawRectangleGradientV(static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(r.width), static_cast<int>(r.height), { 40, 140, 235, 255 }, { 170, 230, 255, 255 });
+        DrawRectangleRec({ r.x, ry(0.78f), r.width, r.height * 0.22f }, { 110, 200, 70, 255 });
+        const Color rings[] = { { 248, 248, 250, 255 }, { 40, 44, 56, 255 }, { 30, 150, 240, 255 }, { 235, 50, 60, 255 }, { 255, 210, 40, 255 } };
+        for (int i = 0; i < 5; ++i) DrawCircleV({ rx(0.5f), ry(0.48f) }, u * 0.22f * (1.f - i * 0.2f), rings[i]);
+        DrawLineEx({ rx(0.2f), ry(0.75f) }, { rx(0.49f), ry(0.49f) }, u * 0.015f, { 235, 225, 205, 255 });
+        DrawTriangle({ rx(0.2f), ry(0.75f) }, { rx(0.24f), ry(0.74f) }, { rx(0.22f), ry(0.69f) }, { 255, 70, 120, 255 });
     } else {
         DrawRectangleRec(r, accent);
     }
@@ -145,6 +160,16 @@ inline bool gameButton(GameContext& c, const std::string& id, Rectangle r, const
 }
 
 // Oyun sonu ekrani: basligi, puani, TEKRAR ve MENU butonlarini cizer
+// Yukleme ekrani: Aero gokyuzu, oyun adi ve dolan cubuk (agir sahne kurulurken)
+inline void loadingScreen(GameContext& c, float progress, const std::string& title) {
+    DrawRectangleGradientV(0, 0, VW, VH, { 28, 118, 226, 255 }, { 178, 230, 255, 255 });
+    textCenterShadow(c.fonts.bold, title, VW / 2.f, VH * 0.36f, 64, WHITE);
+    const float w = 520, x = VW / 2.f - w / 2, y = VH * 0.55f;
+    DrawRectangleRounded({ x, y, w, 22 }, 1.f, 12, { 255, 255, 255, 90 });
+    DrawRectangleRounded({ x, y, (std::max)(22.f, w * std::clamp(progress, 0.f, 1.f)), 22 }, 1.f, 12, { 255, 255, 255, 235 });
+    textCenter(c.fonts.regular, T("Yükleniyor...", "Loading...") + std::string("  ") + std::to_string(static_cast<int>(progress * 100)) + "%", VW / 2.f, y + 36, 26, WHITE);
+}
+
 inline GameAction resultScreen(GameContext& c, const std::string& title, int score, int best) {
     DrawRectangle(0, 0, VW, VH, { 0, 0, 0, 170 });
     textCenterShadow(c.fonts.light, title, VW / 2.f, VH * 0.2f, 72, WHITE);

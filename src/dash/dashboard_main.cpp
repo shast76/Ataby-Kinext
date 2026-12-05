@@ -6,8 +6,11 @@
 #include "game_dodge.hpp"
 #include "game_bowling.hpp"
 #include "game_tabletennis.hpp"
+#include "game_archery.hpp"
+#include "game_golf.hpp"
 #include "../voice.hpp"
 #include "settings.hpp"
+#include "../xenia_bridge.hpp"
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -23,6 +26,8 @@ public:
         games_["dodge"] = std::make_unique<DodgeGame>(&s_.best["dodge"]);
         games_["bowling"] = std::make_unique<BowlingGame>(&s_.best["bowling"]);
         games_["tabletennis"] = std::make_unique<TableTennisGame>(&s_.best["tabletennis"]);
+        games_["archery"] = std::make_unique<ArcheryGame>(&s_.best["archery"]);
+        games_["golf"] = std::make_unique<GolfGame>(&s_.best["golf"]);
         cameraNames_ = tracker_.cameraNames();
         setLang(s_.lang);
         CharacterLibrary::get().refresh();
@@ -33,6 +38,7 @@ public:
     }
 
     bool quit = false;
+    XeniaBridge xenia_;
 
     void frame(float dt) {
         time_ += dt;
@@ -44,6 +50,7 @@ public:
         if (multiOn_ && ts.multiplayer) { body_ = ts.players[0]; body2_ = ts.players[1]; }
         if (s_.upperOnly && body_.valid) lockLegs(body_);
         if (s_.upperOnly && body2_.valid) lockLegs(body2_);
+        xenia_.send(body_);   // Xenia'daki Kinect oyunlari icin (Kinext yamasi ile)
         fps_ = ts.fps;
         camIndex_ = ts.camIndex;
         backend_ = ts.backend;
@@ -53,7 +60,7 @@ public:
         phoneConnecting_ = ts.phoneConnecting;
         accent_ = ACCENTS[std::clamp(s_.accent, 0, ACCENT_COUNT - 1)].color;
 
-        escHandled_ = confirmReset_ && IsKeyPressed(KEY_ESCAPE);
+        escHandled_ = confirmReset_ && backPressed();
         ui_.setHandMode(s_.hand);
         // Kalibrasyon sirasinda eski olcum kullanilmasin (yanlis olcum imleci kilitleyebilir)
         Ui::Calibration cal;
@@ -81,7 +88,7 @@ public:
         // Oyun oynanirken imlec gorunmesin; menulerde ve oyun sonu ekraninda gorunsun
         if (scene_ != Scene::Playing || (current_ && current_->finished())) ui_.drawCursor();
 
-        if (IsKeyPressed(KEY_ESCAPE) && !escHandled_) {
+        if (backPressed() && !escHandled_) {
             if (scene_ == Scene::Playing) go(Scene::Dashboard);
             else if (scene_ == Scene::Dashboard && tab_ != Tab::Home) tab_ = Tab::Home;
             else if (scene_ != Scene::Dashboard && s_.setupDone) go(Scene::Dashboard);
@@ -286,7 +293,7 @@ private:
         Rectangle back = { 40, 540, 200, 70 };
         drawTile(f_, back, { 70, 70, 78, 255 }, "", Icon::None, ui_.hovered(back));
         textCenter(f_.regular, T("Geri", "Back"), back.x + back.width / 2, back.y + 18, 26, WHITE);
-        if (ui_.select("pp_back", back) || IsKeyPressed(KEY_ESCAPE)) go(Scene::Dashboard);
+        if (ui_.select("pp_back", back) || backPressed()) go(Scene::Dashboard);
         // klavye: 1 2 3 = tek kisilik kolay/orta/zor (ya da 1 / 2 oyuncu)
         for (int i = 0; i < n && i < 4; ++i)
             if (IsKeyPressed(KEY_ONE + i)) beginGame(opts[i].players, opts[i].level);
@@ -620,7 +627,7 @@ private:
         text(f_.regular, T("ÖNE ÇIKANLAR", "FEATURED"), 1012, 168, 16, { 160, 160, 170, 255 });
         // Once yeni oyunlar (son eklenenler), sonra yakinda gelecekler; ana sayfada zaten gorunenler haric
         std::vector<const GameInfo*> feat;
-        for (const char* id : { "tabletennis", "bowling", "dodge", "balloon" }) {
+        for (const char* id : { "golf", "archery", "tabletennis", "bowling", "dodge", "balloon" }) {
             const GameInfo* g = findGame(id);
             if (!g || g == last || g == other) continue;
             feat.push_back(g);
@@ -730,7 +737,7 @@ private:
         info(466, "Dil / Language", s_.lang == LANG_EN ? "English" : "Türkçe");
         info(408, T("Kalibrasyon", "Calibration"), s_.calValid ? std::string(T("Sana özel", "Personal")) : std::string(T("Varsayılan", "Default")));
         info(524, T("Sesli komut", "Voice commands"), voiceState());
-        text(f_.regular, "Kinext 1.4.5", ix, 600, 18, { 120, 120, 130, 255 });
+        text(f_.regular, "Kinext 1.4.8", ix, 600, 18, { 120, 120, 130, 255 });
         text(f_.regular, T("Microsoft ile bağlantılı değildir", "Not affiliated with Microsoft"), ix, 624, 16, { 110, 110, 120, 255 });
     }
 
@@ -758,7 +765,7 @@ private:
             tab_ = Tab::Home;
             go(Scene::PickColor);
             toast(T("Ayarlar sıfırlandı", "Settings reset"));
-        } else if (ui_.select("reset_no", no) || IsKeyPressed(KEY_ESCAPE)) {
+        } else if (ui_.select("reset_no", no) || backPressed()) {
             confirmReset_ = false;
         }
     }
@@ -1134,7 +1141,7 @@ int main() {
     ChangeDirectory(GetApplicationDirectory());
 
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT | FLAG_MSAA_4X_HINT);
-    InitWindow(VW, VH, "Kinext 1.4.5");
+    InitWindow(VW, VH, "Kinext 1.4.8");
     SetWindowMinSize(640, 360);
     SetTargetFPS(60);
     SetExitKey(KEY_NULL);   // ESC pencereyi kapatmasin, menude geri gitsin
@@ -1163,7 +1170,9 @@ int main() {
     settings.load();
 
     Tracker tracker;
-    std::string model = FileExists("models/movenet_thunder.onnx") ? "models/movenet_thunder.onnx" : "models/movenet_lightning.onnx";
+    // Takip modeli: RTMPose (en hassas) > MoveNet Thunder > MoveNet Lightning
+    std::string model = FileExists("models/rtmpose_m.onnx") ? "models/rtmpose_m.onnx"
+                      : FileExists("models/movenet_thunder.onnx") ? "models/movenet_thunder.onnx" : "models/movenet_lightning.onnx";
     bool trackerOk = tracker.start(model, settings.camera);
     if (trackerOk && settings.usePhone && !settings.phoneUrl.empty()) tracker.selectPhone(settings.phoneUrl);   // son kullanilan telefon
 

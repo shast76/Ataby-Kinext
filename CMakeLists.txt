@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Kinext VERSION 1.4.5 LANGUAGES CXX)
+project(Kinext VERSION 1.4.8 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -28,7 +28,7 @@ find_library(ORT_LIB onnxruntime
     REQUIRED)
 
 # --- Kinext Core: poz tahmini + iskelet + jestler (oyunlarin ortak parcasi) ---
-add_library(kinext_core STATIC src/pose.cpp src/camera_list.cpp src/tracker.cpp src/mjpeg.cpp)
+add_library(kinext_core STATIC src/pose.cpp src/camera_list.cpp src/tracker.cpp src/mjpeg.cpp src/xenia_bridge.cpp)
 target_include_directories(kinext_core PUBLIC src ${ORT_INCLUDE} ${OpenCV_INCLUDE_DIRS})
 target_link_libraries(kinext_core PUBLIC ${ORT_LIB} ${OpenCV_LIBS} Threads::Threads)
 if(USE_DIRECTML)

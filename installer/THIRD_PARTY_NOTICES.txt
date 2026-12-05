@@ -14,6 +14,7 @@ Kinext uses the following open-source components, each under its own license.
 - ONNX Runtime (DirectML) ............ MIT License             https://onnxruntime.ai
 - MoveNet SinglePose (Google) ......... Apache License 2.0      https://www.kaggle.com/models/google/movenet
 - MoveNet MultiPose Lightning (Google)  Apache License 2.0      https://www.kaggle.com/models/google/movenet
+- RTMPose-m body7 (OpenMMLab) ......... Apache License 2.0      https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose
   ONNX donusumu / ONNX conversion: Xenova (Hugging Face)
 - raylib ............................. zlib/libpng License     https://www.raylib.com
 - GLFW ............................... zlib/libpng License     https://www.glfw.org
@@ -27,7 +28,6 @@ Kinext uses the following open-source components, each under its own license.
 
 ----
 Kenney Furniture Kit - Kenney (www.kenney.nl) - CC0 1.0
-Stylized Nature MegaKit - Quaternius (quaternius.com) - CC0 1.0
 Bowling Ball and Pins - DeplorableMountaineer (itch.io) - CC0 1.0
 Frutiger Aero Avatar - NeoStraatos (Sketchfab) - CC BY 4.0 - modified (simplified, recolored, animated)
 Game Ready Table Tennis Asset Pack - oxygen3d (itch.io)

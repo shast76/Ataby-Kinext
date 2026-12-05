@@ -73,6 +73,12 @@ jobs:
           ls third_party/onnxruntime/runtimes/linux-x64/native
           curl -fL -o models/movenet_lightning.onnx https://huggingface.co/Xenova/movenet-singlepose-lightning/resolve/main/onnx/model.onnx
           curl -fL -o models/movenet_multipose.onnx https://huggingface.co/Xenova/movenet-multipose-lightning/resolve/main/onnx/model.onnx
+          # RTMPose-m (OpenMMLab, Apache 2.0). Optional: without it Kinext falls back to MoveNet.
+          if curl -fL -o /tmp/rtmpose.zip https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/rtmpose-m_simcc-body7_pt-body7_420e-256x192-e48f03d0_20230504.zip; then
+            unzip -q -o /tmp/rtmpose.zip -d /tmp/rtmpose && cp "$(find /tmp/rtmpose -name end2end.onnx | head -1)" models/rtmpose_m.onnx || echo "RTMPose not added"
+          else
+            echo "RTMPose download failed, the package will use MoveNet"
+          fi
 
       - name: Build Kinext
         run: |

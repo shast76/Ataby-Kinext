@@ -4,12 +4,17 @@
 #include <onnxruntime_cxx_api.h>
 #include <opencv2/core.hpp>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
+// Desteklenen modeller (girise/cikisa bakarak kendisi anlar):
+//   - MoveNet Lightning/Thunder: tek kisilik, kare bolge, cikis [1,1,17,3]
+//   - RTMPose (SimCC, ornek: rtmpose_m.onnx 256x192): daha hassas; kisinin kutusunu onceki kareden alir,
+//     kisi kaybolunca ilk bulma isini yanindaki MoveNet modeli (detector) yapar.
 class PoseEstimator {
 public:
-    PoseEstimator(const std::filesystem::path& modelPath, bool useGpu);
+    PoseEstimator(const std::filesystem::path& modelPath, bool useGpu, const std::filesystem::path& detectorPath = {});
     // BGR kamera karesinden 17 nokta (piksel koordinati) cikarir
     bool estimate(const cv::Mat& bgr, Keypoints& out);
     const std::string& backend() const { return backend_; }
@@ -25,6 +30,16 @@ private:
     cv::Rect2f crop_;
     bool hasCrop_ = false;
     void updateCrop(const Keypoints& kp, int imgW, int imgH);
+
+    // RTMPose
+    bool rtm_ = false;
+    int rtmW_ = 192, rtmH_ = 256;
+    std::string outYName_;
+    cv::Rect2f box_;
+    bool hasBox_ = false;
+    std::unique_ptr<PoseEstimator> detector_;
+    bool estimateRtm(const cv::Mat& bgr, Keypoints& out);
+    bool boxFromKeypoints(const Keypoints& kp, int imgW, int imgH);
 
     std::vector<int32_t> bufI_;
     std::vector<float> bufF_;

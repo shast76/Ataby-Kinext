@@ -1,8 +1,8 @@
-﻿; Kinext 1.4.5 - kurulum sihirbazi (Inno Setup 6.4+ ya da 7)
+﻿; Kinext 1.4.8 - kurulum sihirbazi (Inno Setup 6.4+ ya da 7)
 ; Dogrudan derlemeyin: once build_installer.bat calistirilir, o "dist" klasorunu hazirlayip bu betigi derler.
 
 #define AppName      "Kinext"
-#define AppVersion   "1.4.5"
+#define AppVersion   "1.4.8"
 #define AppPublisher "Ataby"
 #define AppURL       "https://github.com/shast76/Project-Kinext"
 #define AppExe       "kinext_dashboard.exe"
