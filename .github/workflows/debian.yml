@@ -94,7 +94,7 @@ jobs:
 
       - name: Make .deb
         run: |
-          VERSION=$(grep -oP 'project\(Kinext VERSION \K[0-9.]+' CMakeLists.txt)   # build_release.bat bunu gunceller
+          VERSION=$(grep -oP 'project\(Kinext VERSION \K[0-9.]+' CMakeLists.txt)   # build_release.bat updates it
           sh packaging/linux/make_deb.sh build "$VERSION"
           ls -la *.deb
 
