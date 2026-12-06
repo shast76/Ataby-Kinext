@@ -96,7 +96,7 @@ private:
     static constexpr float PARK_LEN = 160.f;        // bitisten sonra duz park sokagi
     static constexpr float HALF = 5.6f;             // yol yari genisligi (3 serit)
     static constexpr float CHUNK = 120.f;           // akisla yukleme parca boyu
-    static constexpr float CAR_LEN = 4.4f, CAR_W = 1.9f, CAR_SCALE = 1.7f;
+    static constexpr float CAR_LEN = 4.4f, CAR_W = 2.2f, CAR_SCALE = 1.7f;   // modelin gercek genisligi ~2.2 m
     static constexpr float MAX_V = 30.f;            // ~108 km/s
     static constexpr int OPP = 3;
 
@@ -312,8 +312,8 @@ private:
         // start ve bitis: tribunler (Kenney Racing Kit) + bayraklar
         if (s0 <= 20.f) {
             for (float side : { -1.f, 1.f })
-                for (int i = 0; i < 3; ++i) place("rk_grandStandCovered", 2.f + i * 8.f, side * (HALF + 15.f), 6.f, side > 0 ? -PI / 2 : PI / 2);
-            place("rk_overheadLights", 18.f, 0, 12.f, 0);
+                for (int i = 0; i < 3; ++i) place("rk_grandStandCovered", 38.f + i * 9.f, side * (HALF + 24.f), 6.f, side > 0 ? -PI / 2 : PI / 2);
+            place("rk_overheadLights", 60.f, 0, 12.f, 0);
         }
         if (s0 <= RACE_LEN && RACE_LEN < s1) {
             for (float side : { -1.f, 1.f }) place("rk_bannerTowerGreen", RACE_LEN, side * (HALF + 1.5f), 8.f, 0);
@@ -327,7 +327,9 @@ private:
 
     // ---------------------------------------------------------------- girdi
     float steer_ = 0;          // -1 sol .. 1 sag
-    bool seated_ = false;
+    bool seated_ = false, brakeHold_ = false;
+    float steerRaw_ = 0;
+    float throttle_ = 0, brakeAmt_ = 0, hitCool_ = 0;
     bool onWheel_ = false, braking_ = false, handsUp_ = false, rightUp_ = false;
     void readHands(const Skeleton& b, float dt) {
         onWheel_ = braking_ = handsUp_ = rightUp_ = false;
@@ -341,13 +343,25 @@ private:
         float midY = (l.y + rr.y) / 2;
         handsUp_ = l.y < headY - torso * 0.1f && rr.y < headY - torso * 0.1f;
         rightUp_ = rr.y < headY - torso * 0.15f && l.y > shoulderY;
-        braking_ = midY > hipY - torso * 0.15f;
-        onWheel_ = !handsUp_ && !braking_ && midY < hipY - torso * 0.15f;
+        // eller omuz hizasinda = tam gaz, gogus = hafif gaz, karin = bos, bel = fren
+        float rel = (midY - shoulderY) / torso;              // 0 omuz .. 1 kalca
+        float brakeLine = braking_ ? 0.72f : 0.8f;            // histerezis: fren sinirda titremesin
+        bool wasBraking = brakeHold_;
+        brakeHold_ = !handsUp_ && rel > brakeLine;
+        (void)wasBraking;
+        braking_ = brakeHold_;
+        onWheel_ = !handsUp_ && !braking_;
+        float g = std::clamp((0.65f - rel) / 0.45f, 0.f, 1.f);   // rel 0.2 -> 1, rel 0.65 -> 0
+        throttle_ += ((onWheel_ ? g : 0.f) - throttle_) * (std::min)(1.f, dt * 6.f);
+        brakeAmt_ = braking_ ? std::clamp((rel - brakeLine) / 0.2f + 0.5f, 0.5f, 1.f) : 0.f;
         // direksiyon: sol elden saga elin acisi (ekranda y asagi: sag el asagi = saga don)
         float ang = std::atan2(rr.y - l.y, rr.x - l.x);
-        float target = onWheel_ ? std::clamp(-ang / 0.75f, -1.f, 1.f) : 0.f;
-        if (std::fabs(target) < 0.06f) target = 0;
-        steer_ += (target - steer_) * (std::min)(1.f, dt * 10.f);
+        float raw = onWheel_ ? std::clamp(-ang / 0.7f, -1.f, 1.f) : 0.f;
+        const float dead = 0.08f;                                     // kucuk el titremesi direksiyonu oynatmasin
+        float mag = std::fabs(raw) < dead ? 0.f : (std::fabs(raw) - dead) / (1.f - dead);
+        float target = std::copysign(mag * mag * 0.4f + mag * 0.6f, raw);   // ortada ince, kenarda keskin
+        steerRaw_ += (target - steerRaw_) * (std::min)(1.f, dt * 14.f);    // titresim filtresi
+        steer_ += (steerRaw_ - steer_) * (std::min)(1.f, dt * 8.f);
     }
 
     // ---------------------------------------------------------------- guncelleme
@@ -381,21 +395,25 @@ private:
 
     void updatePlayerRace(float dt) {
         Car& p = player_;
-        float targetV = 0;
-        if (state_ == State::ToPark) targetV = 9.f;                  // bitisten sonra yavasla
-        else if (onWheel_) targetV = MAX_V;
-        else if (!braking_) targetV = p.v * 0.985f;                    // eller serbest: yavasca yavaslar
+        hitCool_ = (std::max)(0.f, hitCool_ - dt);
         // turbo: iki el basin ustunde ve cubuk dolu
         if (handsUp_ && boost_ >= 1.f && boostT_ <= 0 && state_ == State::Race) { boostT_ = 2.2f; boost_ = 0; say(T("TURBO!", "BOOST!"), { 120, 220, 255, 255 }); cheer_ = 1.f; }
-        if (boostT_ > 0) { boostT_ -= dt; targetV = MAX_V + 9.f; }
-        float acc = braking_ ? -14.f : (targetV > p.v ? 6.5f + (boostT_ > 0 ? 8.f : 0.f) : -4.f);
-        p.v = std::clamp(p.v + acc * dt, 0.f, (std::max)(targetV, braking_ ? 0.f : p.v));
-        if (!braking_ && targetV < p.v) p.v = (std::max)(targetV, p.v - 4.f * dt);
+        float acc;
+        if (state_ == State::ToPark) acc = p.v > 9.f ? -6.f : 0.f;                 // bitisten sonra kendisi yavaslar
+        else if (boostT_ > 0) { boostT_ -= dt; acc = p.v < MAX_V + 9.f ? 14.f : 0.f; }
+        else if (braking_) acc = -22.f * brakeAmt_;                                 // fren: guclu ve net
+        else {
+            // gaz: ne kadar yukarida o kadar hizli; gaz azalinca motor freni
+            float want = MAX_V * throttle_;
+            acc = p.v < want ? 4.f + 5.f * throttle_ * (1.f - p.v / (MAX_V + 1.f)) : -3.5f;
+        }
+        p.v = std::clamp(p.v + acc * dt, 0.f, MAX_V + 9.f);
+        if (boostT_ <= 0 && p.v > MAX_V && !braking_) p.v = (std::max)(MAX_V, p.v - 6.f * dt);
         if (state_ == State::Race) boost_ = (std::min)(1.f, boost_ + dt * (p.v > 20.f ? 0.07f : 0.03f));
         // yanal hareket: direksiyon + virajda disari kayma (direksiyonla karsilanir)
         float k = K_[idx(p.s)];
         float lat = steer_ * 0.32f * p.v - k * p.v * p.v * 0.55f;
-        if (state_ == State::ToPark) lat = (2.2f - p.d) * 1.5f;          // park sokagina sag seride kendisi gecer
+        if (state_ == State::ToPark) lat = (1.0f - p.d) * 1.5f;          // park sokagina sag seride kendisi gecer
         p.d += lat * dt;
         // yol disi: yavaslatir, kenarda durdurur
         if (std::fabs(p.d) > HALF - 0.9f) p.v = (std::max)(0.f, p.v - 10.f * dt);
@@ -403,11 +421,26 @@ private:
         p.s += p.v * dt;
         // rakiplerle temas
         for (auto& o : opp_) {
-            if (std::fabs(o.s - p.s) < CAR_LEN * 0.95f && std::fabs(o.d - p.d) < CAR_W * 0.95f) {
-                float push = p.d < o.d ? -1.f : 1.f;
-                p.d += push * 0.6f; o.d -= push * 0.4f;
-                if (p.s < o.s) p.v *= 0.75f; else o.v *= 0.8f;
-                bump();
+            float ds = o.s - p.s, dd = o.d - p.d;
+            if (std::fabs(ds) < CAR_LEN && std::fabs(dd) < CAR_W) {
+                // ust uste binmesin: yandan carpma ise yana, arkadan ise geri itilir
+                if (std::fabs(dd) / CAR_W > std::fabs(ds) / CAR_LEN) {
+                    float push = dd > 0 ? -1.f : 1.f, over = CAR_W - std::fabs(dd);
+                    p.d += push * over * 0.6f; o.d -= push * over * 0.4f;
+                } else if (ds > 0) { p.s = o.s - CAR_LEN; }      // arkadan vurduk
+                else { o.s = p.s - CAR_LEN; }                     // bize arkadan vurdu
+                if (hitCool_ <= 0) {
+                    float rel = std::fabs(p.v - o.v);
+                    if (ds > 0) { float pv = p.v; p.v = o.v * 0.7f; o.v = (std::max)(o.v, pv * 0.9f); }
+                    else { p.v = (std::max)(p.v, o.v * 0.8f); o.v *= 0.6f; }
+                    p.v *= 0.85f;
+                    shake_ = 0.6f + std::clamp(rel / 20.f, 0.f, 0.6f); ++bumps_;
+                    score_ = (std::max)(0, score_ - 25);
+                    Vector3 hp = at((p.s + o.s) / 2, (p.d + o.d) / 2); hp.y = 0.7f;
+                    burst(hp, { 255, 200, 90, 255 }, 18);
+                    say(T("ÇARPIŞMA!", "CRASH!"), { 255, 120, 100, 255 });
+                    hitCool_ = 0.8f;
+                }
             }
         }
     }
@@ -421,13 +454,13 @@ private:
                 tv += std::clamp(gap * 0.05f, -4.f, 5.f);
                 if (o.s > RACE_LEN) { o.done = true; finishOrder_.push_back(static_cast<int>(&o - &opp_[0])); }
             }
-            if (o.done) tv = 0.f;
+            if (o.done) tv = 14.f;   // bitisten sonra sakin hizla yoluna devam eder
             o.v += std::clamp(tv - o.v, -6.f * dt, 5.f * dt);
             // seritte kal, viraja gore hafif ice
             float wantD = o.lane * 3.6f;
             o.d += (wantD - o.d) * (std::min)(1.f, dt * 1.5f);
             o.s += o.v * dt;
-            if (o.done && o.s > RACE_LEN + PARK_LEN - 30.f) { o.s = RACE_LEN + PARK_LEN - 30.f; o.v = 0; }
+            
         }
     }
 
@@ -487,7 +520,7 @@ private:
                 Vector3 q = Vector3Add(np, Vector3Add(Vector3Scale(f, a), Vector3Scale(rgt, b)));
                 float qs, qd, qy; parkLocal(q, pYaw_, qs, qd, qy);
                 if (qd > HALF + 0.15f || qd < -HALF - 3.f) hit = true;                     // kaldirim / karsi kenar
-                for (float cs : parkedCars())
+                for (float cs : allParked())
                     if (std::fabs(qs - cs) < CAR_LEN / 2 && std::fabs(qd - slotD()) < CAR_W / 2) hit = true;
             }
         if (hit) { if (std::fabs(pV_) > 0.3f) { ++parkBumps_; bump(); } pV_ = -pV_ * 0.2f; }
@@ -512,7 +545,15 @@ private:
             state_ = State::Done; stateT_ = 0;
         }
     }
+    // bosluga komsu iki araba
     std::vector<float> parkedCars() const { return { slotS() - slotLen() / 2 - CAR_LEN / 2 - 0.2f, slotS() + slotLen() / 2 + CAR_LEN / 2 + 0.2f }; }
+    // sokaktaki butun park etmis arabalar (carpisma ve cizim ayni listeyi kullanir)
+    std::vector<float> allParked() const {
+        std::vector<float> v = parkedCars();
+        for (float cs = RACE_LEN + 25.f; cs < slotS() - 15.f; cs += 7.f) v.push_back(cs);
+        for (float cs = slotS() + 18.f; cs < RACE_LEN + PARK_LEN - 10.f; cs += 7.f) v.push_back(cs);
+        return v;
+    }
 
     // ---------------------------------------------------------------- kamera
     bool firstPerson() const { return state_ == State::Countdown || state_ == State::Race || (state_ == State::ToPark && stateT_ < 1.2f); }
@@ -663,6 +704,7 @@ private:
     }
     void drawCars(Vector3 eye) {
         for (const auto& o : opp_) {
+            if (o.s > RACE_LEN + 30.f || state_ == State::Park || state_ == State::Done) continue;   // parkta rakipler sahneden cikmis olur
             Vector3 p = at(o.s, o.d);
             if (Vector3Distance(p, eye) > 280.f) continue;
             drawCarAt(p, heading(o.s), o.model, o.tint);
@@ -868,6 +910,12 @@ private:
             std::string kmh = std::to_string(static_cast<int>(player_.v * 3.6f));
             textCenter(c.fonts.light, kmh, sc.x, sc.y - 36, 58, WHITE);
             textCenter(c.fonts.regular, "km/h", sc.x, sc.y + 22, 20, { 200, 230, 255, 255 });
+            // gaz / fren gostergesi: ellerin yuksekligini gosterir
+            Rectangle gb = { VW - 262.f, VH - 222.f, 22, 180 };
+            DrawRectangleRounded(gb, 0.5f, 8, { 10, 30, 60, 150 });
+            if (braking_) DrawRectangleRounded({ gb.x, gb.y + gb.height * (1 - brakeAmt_), gb.width, gb.height * brakeAmt_ }, 0.5f, 8, { 255, 90, 90, 255 });
+            else DrawRectangleRounded({ gb.x, gb.y + gb.height * (1 - throttle_), gb.width, gb.height * throttle_ }, 0.5f, 8, { 120, 255, 140, 255 });
+            textCenter(c.fonts.bold, braking_ ? T("FREN", "BRAKE") : T("GAZ", "GAS"), gb.x + 11, gb.y - 26, 18, braking_ ? Color{ 255, 120, 120, 255 } : Color{ 160, 255, 170, 255 });
             // turbo cubugu
             DrawRectangleRounded({ VW - 240.f, VH - 26.f, 220, 12 }, 1.f, 8, { 255, 255, 255, 60 });
             DrawRectangleRounded({ VW - 240.f, VH - 26.f, 220 * boost_, 12 }, 1.f, 8, boost_ >= 1.f ? Color{ 255, 200, 60, 255 } : Color{ 120, 220, 255, 200 });
@@ -878,7 +926,7 @@ private:
         }
         if (state_ == State::Park) {
             // vites gostergesi
-            Rectangle g = { 30, VH - 170.f, 120, 140 };
+            Rectangle g = { 30, 110.f, 120, 140 };
             DrawRectangleRounded(g, 0.2f, 8, { 10, 30, 60, 160 });
             textCenter(c.fonts.light, "D", g.x + 34, g.y + 30, 64, reverse_ ? Color{ 255, 255, 255, 80 } : Color{ 120, 255, 140, 255 });
             textCenter(c.fonts.light, "R", g.x + 86, g.y + 30, 64, reverse_ ? Color{ 255, 120, 120, 255 } : Color{ 255, 255, 255, 80 });
@@ -891,7 +939,7 @@ private:
             for (float cs : parkedCars()) if (std::fabs(d - slotD()) < 2.5f) nearest = (std::min)(nearest, std::fabs(s - cs) - CAR_LEN);
             if (nearest < 2.5f) {
                 Color wc = nearest < 0.6f ? Color{ 255, 80, 80, 255 } : nearest < 1.4f ? Color{ 255, 210, 60, 255 } : Color{ 120, 255, 140, 255 };
-                for (int i = 0; i < 4; ++i) DrawRectangleRounded({ VW / 2.f - 90 + i * 48.f, VH - 70.f, 40, 18 }, 0.5f, 6, i < 4 - static_cast<int>(nearest / 0.65f) ? wc : Color{ 255, 255, 255, 40 });
+                for (int i = 0; i < 4; ++i) DrawRectangleRounded({ VW / 2.f - 90 + i * 48.f, VH - 120.f, 40, 18 }, 0.5f, 6, i < 4 - static_cast<int>(nearest / 0.65f) ? wc : Color{ 255, 255, 255, 40 });
             }
         }
         if (msgTime_ > 0) {
@@ -900,7 +948,7 @@ private:
         }
         std::string hint;
         if (state_ == State::Countdown) hint = T("Ellerini direksiyon tutar gibi önünde tut", "Hold your hands in front like a steering wheel");
-        else if (state_ == State::Race && stateT_ < 8.f) hint = T("Dönmek için direksiyonu çevir · Fren: elleri indir · Turbo: elleri kaldır", "Turn the wheel to steer · Brake: lower hands · Boost: raise both hands");
+        else if (state_ == State::Race && stateT_ < 8.f) hint = T("Direksiyonu çevir · Eller yukarıda = daha çok gaz · Belde = fren · Başın üstünde = turbo", "Turn the wheel · Hands higher = more gas · At your waist = brake · Above your head = boost");
         else if (state_ == State::Park) hint = reverse_ ? T("Geri: direksiyonla yönlendir · İleri vites: sağ eli kaldır ve tut", "Reversing: steer with the wheel · Drive: raise your right hand and hold")
                                                        : T("Boşluğa gir · Geri vites: sağ elini kaldır ve tut · Dur: elleri indir", "Get into the gap · Reverse: raise your right hand and hold · Stop: lower hands");
         if (!hint.empty() && c.body.valid && !over_) textCenterShadow(c.fonts.regular, hint, VW / 2.f, VH - 56.f, 26, WHITE);

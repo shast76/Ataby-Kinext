@@ -9,8 +9,12 @@
 #include "game_archery.hpp"
 #include "game_golf.hpp"
 #include "game_aeroroad.hpp"
-#include "../voice.hpp"
 #include "settings.hpp"
+#include <cstdio>
+#ifdef _WIN32
+// windows.h raylib ile cakistigi icin sadece MessageBoxW bildirilir (user32)
+extern "C" __declspec(dllimport) int __stdcall MessageBoxW(void* hwnd, const wchar_t* text, const wchar_t* caption, unsigned type);
+#endif
 #include "../xenia_bridge.hpp"
 #include <filesystem>
 #include <random>
@@ -53,8 +57,9 @@ public:
         body2_ = Skeleton{};
         playerCount_ = ts.playerCount;
         if (multiOn_ && ts.multiplayer) { body_ = ts.players[0]; body2_ = ts.players[1]; }
-        if (s_.upperOnly && body_.valid) lockLegs(body_);
-        if (s_.upperOnly && body2_.valid) lockLegs(body2_);
+        // ust vucut modu ya da kamera bacaklari gormuyorsa: bacaklar govdeden tahmin edilir
+        if (body_.valid && (s_.upperOnly || !legsVisible(body_))) lockLegs(body_);
+        if (body2_.valid && (s_.upperOnly || !legsVisible(body2_))) lockLegs(body2_);
         xenia_.send(body_);   // Xenia'daki Kinect oyunlari icin (Kinext yamasi ile)
         fps_ = ts.fps;
         camIndex_ = ts.camIndex;
@@ -73,7 +78,6 @@ public:
         if (s_.calValid && !(scene_ == Scene::Calibrate && calStep_ < 3))
             cal = { true, s_.calSide, { s_.calTLx, s_.calTLy }, { s_.calBRx, s_.calBRy } };
         ui_.setCalibration(cal);
-        updateVoice();
         updateCharacters(dt);
         ui_.begin(dt, body_);
         switch (scene_) {
@@ -161,59 +165,9 @@ private:
         std::string st = trackerOk_
             ? T("Kamera: ", "Camera: ") + cam + "   ·   " + std::to_string(static_cast<int>(fps_)) + " FPS   ·   " + backend_
             : T("Hareket takibi başlatılamadı: ", "Motion tracking could not start: ") + translateError(tracker_.error());
-        if (voice_.running()) st += std::string("   ·   ") + T("Sesli komut açık", "Voice on");
         text(f_.regular, st, 40, VH - 44, 18, trackerOk_ ? Color{ 140, 140, 150, 255 } : Color{ 255, 120, 110, 255 });
         std::string hint = body_.valid ? T("Elini kaldır ve bir kutunun üstünde tut", "Raise your hand and hold it over a tile") : T("Kameranın önüne geç", "Step in front of the camera");
         text(f_.regular, hint, VW - 40 - textWidth(f_.regular, hint, 18), VH - 44, 18, { 140, 140, 150, 255 });
-    }
-
-    // ---------------- sesli komut ----------------
-    void updateVoice() {
-        // Ac/kapa ve dil degisince yeniden baslat
-        if (s_.voice && voiceLang_ != s_.lang) { voice_.start(s_.lang); voiceLang_ = s_.lang; voicePending_ = true; }
-        if (!s_.voice && voiceLang_ != -1) { voice_.stop(); voiceLang_ = -1; voicePending_ = false; }
-        if (voicePending_ && !voice_.starting()) {
-            voicePending_ = false;
-            if (voice_.running()) toast(voiceHint());
-            else { toast(translateError(voice_.error())); s_.voice = false; s_.save(); }
-        }
-        for (VoiceEvent e = voice_.poll(); e.cmd != VoiceCmd::None; e = voice_.poll()) {
-            if (!s_.setupDone || confirmReset_) continue;
-            toast("\"" + e.heard + "\"");
-            auto toTab = [&](Tab t) { if (scene_ != Scene::Dashboard) go(Scene::Dashboard); tab_ = t; };
-            switch (e.cmd) {
-            case VoiceCmd::Home:     toTab(Tab::Home); break;
-            case VoiceCmd::Games:    toTab(Tab::Games); break;
-            case VoiceCmd::Store:    toTab(Tab::Store); break;
-            case VoiceCmd::Settings: toTab(Tab::Settings); break;
-            case VoiceCmd::Back:
-                if (scene_ == Scene::Playing || scene_ != Scene::Dashboard) go(Scene::Dashboard);
-                else tab_ = Tab::Home;
-                break;
-            case VoiceCmd::Again:
-                if (scene_ == Scene::Playing && current_) { current_->reset(); saved_ = false; }
-                else startGame(s_.lastGame);
-                break;
-            case VoiceCmd::PlayBalloon: startGame("balloon"); break;
-            case VoiceCmd::PlayDodge:   startGame("dodge"); break;
-            case VoiceCmd::PlayBowling: startGame("bowling"); break;
-            case VoiceCmd::PlayTableTennis: startGame("tabletennis"); break;
-            case VoiceCmd::Fullscreen:  ToggleBorderlessWindowed(); break;
-            case VoiceCmd::Calibrate:   startCalibration(); break;
-            default: break;
-            }
-        }
-    }
-    std::string voiceHint() const {
-        if (s_.lang == LANG_TR && !voice_.englishOnly()) return "Dinliyorum: \"Kinext, bowling oyna\" de";
-        if (s_.lang == LANG_TR) return "Komutlar İngilizce: \"Kinext, play bowling\" de";
-        return "Listening: say \"Kinext, play bowling\"";
-    }
-    std::string voiceState() const {
-        if (!s_.voice) return T("Kapalı", "Off");
-        if (voice_.starting()) return T("Başlıyor...", "Starting...");
-        if (!voice_.running()) return T("Kapalı", "Off");
-        return voice_.englishOnly() ? "Açık (İngilizce komutlar)" : T("Açık", "On");
     }
 
     void startGame(const std::string& id) {
@@ -222,9 +176,10 @@ private:
         current_ = it->second.get();
         currentId_ = id;
         // iki kisilik oynanabiliyorsa ya da bot zorlugu varsa once secim ekrani (oyuncu sayisi + zorluk)
-        const bool two = current_->supportsTwoPlayers() && tracker_.multiplayerAvailable();
+        const bool turns = current_->takesTurns();
+        const bool two = current_->supportsTwoPlayers() && (turns || tracker_.multiplayerAvailable());
         if (two || current_->hasLevels()) {
-            if (two) { tracker_.setMultiplayer(true); multiOn_ = true; }   // secim ekraninda kac kisi gorundugu yazilsin
+            if (two && !turns) { tracker_.setMultiplayer(true); multiOn_ = true; }   // secim ekraninda kac kisi gorundugu yazilsin
             go(Scene::PickPlayers);
             return;
         }
@@ -233,10 +188,11 @@ private:
     void beginGame(int players, int level = -1) {
         players_ = players;
         if (level >= 0) { current_->setLevel(level); s_.level = level; }
-        if (players == 1 && multiOn_) { tracker_.setMultiplayer(false); multiOn_ = false; }
+        if ((players == 1 || current_->takesTurns()) && multiOn_) { tracker_.setMultiplayer(false); multiOn_ = false; }
         current_->setPlayers(players);
         current_->reset();
         resetEngage();
+        turnSeen_ = 0;
         saved_ = false;
         s_.lastGame = currentId_;
         s_.save();
@@ -248,7 +204,7 @@ private:
         background();
         const GameInfo* gi = findGame(currentId_);
         const bool levels = current_ && current_->hasLevels();
-        const bool two = current_ && current_->supportsTwoPlayers() && tracker_.multiplayerAvailable();
+        const bool two = current_ && current_->supportsTwoPlayers() && (current_->takesTurns() || tracker_.multiplayerAvailable());
         // ust serit: oyunun kapak resmi, altina dogru koyulasir
         if (const Texture2D* art = coverArt(currentId_)) {
             drawArtFill(*art, { 0, 0, (float)VW, 250 });
@@ -289,7 +245,9 @@ private:
             if (ui_.select("pp" + std::to_string(o.players) + "_" + std::to_string(o.level), r)) beginGame(o.players, o.level);
         }
         Color ok = { 120, 220, 120, 255 }, dim = { 170, 170, 180, 255 };
-        if (two) {
+        if (two && current_->takesTurns()) {
+            textCenter(f_.regular, T("Sırayla oynanır: sırası gelen kameranın önüne geçip kollarını yana açar", "Players take turns: whoever's turn it is steps in and spreads their arms"), VW / 2.f, 560, 22, dim);
+        } else if (two) {
             std::string seen = playerCount_ >= 2 ? T("Kamerada 2 kişi görüyorum", "I can see 2 people")
                              : playerCount_ == 1 ? T("Kamerada 1 kişi görüyorum: ikinci oyuncu kadraja girsin", "I can see 1 person: the second player should step in")
                                                  : T("Kimseyi göremiyorum", "I can't see anyone");
@@ -309,16 +267,16 @@ private:
     // ---------------- ilk kurulum: renk ve maskot ----------------
     void pickLanguage() {
         background();
-        textCenter(f_.light, "Dil seç  ·  Choose your language", VW / 2.f, 110, 52, WHITE);
-        const float w = 380, h = 260, gap = 40;
-        const char* names[] = { "Türkçe", "English" };
-        const char* subs[] = { "Arayüz ve oyunlar Türkçe", "Menus and games in English" };
-        for (int i = 0; i < 2; ++i) {
-            Rectangle r = { VW / 2.f - w - gap / 2 + i * (w + gap), 230, w, h };
+        textCenter(f_.light, "Dil seç  ·  Choose your language  ·  Sprache  ·  Langue  ·  Idioma  ·  Язык", VW / 2.f, 100, 40, WHITE);
+        const float w = 380, h = 200, gx = 36, gy = 32;
+        const float x0 = VW / 2.f - (3 * w + 2 * gx) / 2, y0 = 200;
+        for (int i = 0; i < LANG_COUNT; ++i) {
+            const LangInfo& li = langInfo(i);
+            Rectangle r = { x0 + (i % 3) * (w + gx), y0 + (i / 3) * (h + gy), w, h };
             bool hover = ui_.hovered(r);
             DrawRectangleRec(r, hover ? lighten(ACCENTS[0].color, 0.12f) : ACCENTS[0].color);
-            textCenter(f_.light, names[i], r.x + w / 2, r.y + 70, 64, WHITE);
-            textCenter(f_.regular, subs[i], r.x + w / 2, r.y + 170, 22, { 225, 230, 240, 255 });
+            textCenter(f_.light, li.name, r.x + w / 2, r.y + 50, 56, WHITE);
+            textCenter(f_.regular, li.sub, r.x + w / 2, r.y + 140, 22, { 225, 230, 240, 255 });
             if (hover || i == s_.lang) DrawRectangleLinesEx({ r.x - 3, r.y - 3, w + 6, h + 6 }, 3, WHITE);
             if (ui_.select(std::string("lang") + std::to_string(i), r)) {
                 s_.lang = i;
@@ -413,12 +371,11 @@ private:
             Rectangle r = { 486, 96.f + i * 62, 210, 54 };
             bool sel = i == editCat_, hover = ui_.hovered(r);
             DrawRectangleRec(r, sel ? accent_ : hover ? Color{ 70, 70, 80, 255 } : Color{ 45, 45, 54, 255 });
-            text(f_.regular, currentLang() == LANG_EN ? catEn[i] : catTr[i], r.x + 14, r.y + 14, 24, WHITE);
+            text(f_.regular, T(catTr[i], catEn[i]), r.x + 14, r.y + 14, 24, WHITE);
             if (ui_.select("cat" + std::to_string(i), r, 0.6f)) editCat_ = i;
         }
         const int f = std::clamp(editCat_, 0, F_COUNT - 1), n = optionCount(f);
         const float ox = 720, oy = 96;
-        bool en = currentLang() == LANG_EN;
         static const char* ynTr[] = { "Yok", "Var" };
         static const char* ynEn[] = { "Off", "On" };
         static const char* hTr[] = { "Tıknaz", "Orta", "Uzun" };
@@ -428,9 +385,9 @@ private:
             bool sel = C.v[f] == i, hover = ui_.hovered(r);
             DrawRectangleRec(r, sel ? accent_ : hover ? Color{ 80, 80, 90, 255 } : Color{ 55, 55, 64, 255 });
             std::string name;
-            if (f == F_CHAR) { const auto& L = CharacterModels::list(); name = i < static_cast<int>(L.size()) ? (en ? L[i].en : L[i].tr) : "?"; }
-            else if (f == F_HEIGHT) name = en ? hEn[i] : hTr[i];
-            else name = en ? ynEn[i] : ynTr[i];
+            if (f == F_CHAR) { const auto& L = CharacterModels::list(); name = i < static_cast<int>(L.size()) ? T(L[i].tr, L[i].en) : "?"; }
+            else if (f == F_HEIGHT) name = T(hTr[i], hEn[i]);
+            else name = T(ynTr[i], ynEn[i]);
             textCenter(f_.bold, name, r.x + r.width / 2, r.y + 40, 26, WHITE);
             if (sel) DrawRectangleLinesEx({ r.x - 3, r.y - 3, r.width + 6, r.height + 6 }, 3, WHITE);
             if (ui_.select("opt" + std::to_string(f) + "_" + std::to_string(i), r, 0.6f)) { C.v[f] = i; saveLook(); }
@@ -452,8 +409,16 @@ private:
         statusBar();
     }
     // Belin alti gorunmuyorsa ya da titriyorsa: bacaklari kalcanin altinda duz, ayakta duran poza sabitle
+    static bool legsVisible(const Skeleton& b) {
+        return b[KneeLeft].state == TrackState::Tracked && b[KneeRight].state == TrackState::Tracked;
+    }
     static void lockLegs(Skeleton& b) {
-        if (b[HipCenter].state == TrackState::NotTracked || b[ShoulderCenter].state == TrackState::NotTracked) return;
+        if (b[ShoulderCenter].state == TrackState::NotTracked) return;
+        if (b[HipCenter].state == TrackState::NotTracked) {   // kalca gorunmuyor (masa, yakin durma): omuzlardan tahmin
+            float sw = std::fabs(b[ShoulderRight].x - b[ShoulderLeft].x);
+            if (sw < 0.02f) return;
+            b.joints[HipCenter] = { b[ShoulderCenter].x, b[ShoulderCenter].y + sw * 1.35f, TrackState::Inferred };
+        }
         float t = std::hypot(b[ShoulderCenter].x - b[HipCenter].x, b[ShoulderCenter].y - b[HipCenter].y);
         if (t < 0.01f) return;
         float hw = 0.12f * t;   // kalca genisligi (0-1 koordinatlarda yaklasik)
@@ -721,7 +686,6 @@ private:
             { "set_cal", T("Kalibrasyon", "Calibration"), Icon::Target },
             { "set_phone", T("Telefon kamerası", "Phone camera"), Icon::Phone },
             { "set_lang", "Dil / Language", Icon::Globe },
-            { "set_voice", std::string(T("Sesli komut: ", "Voice: ")) + (s_.voice ? T("Açık", "On") : T("Kapalı", "Off")), Icon::Mic },
             { "set_upper", std::string(T("Oturarak oyna: ", "Seated mode: ")) + (s_.upperOnly ? T("Açık", "On") : T("Kapalı", "Off")), Icon::Avatar },
             { "set_full", IsWindowFullscreen() || IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) ? T("Pencere modu", "Windowed") : T("Tam ekran", "Full screen"), Icon::Play },
             { "set_reset", T("Ayarları sıfırla", "Reset settings"), Icon::Reset },
@@ -746,19 +710,14 @@ private:
             case 5: go(Scene::Phone); break;
             case 6: go(Scene::PickLanguage); break;
             case 7:
-                s_.voice = !s_.voice;
-                s_.save();
-                if (!s_.voice) toast(T("Sesli komut kapatıldı", "Voice commands off"));
-                break;
-            case 8:
                 s_.upperOnly = !s_.upperOnly;
                 s_.save();
                 toast(s_.upperOnly ? T("Oturarak oynama açık: bacaklar kullanılmıyor", "Seated mode on: legs are not used")
                                    : T("Tüm vücut algılanıyor", "Full body tracking"));
                 break;
-            case 9: ToggleBorderlessWindowed(); break;
-            case 10: confirmReset_ = true; break;
-            case 11: s_.save(); quit = true; break;
+            case 8: ToggleBorderlessWindowed(); break;
+            case 9: confirmReset_ = true; break;
+            case 10: s_.save(); quit = true; break;
             }
         }
         // Bilgi (sagda)
@@ -771,9 +730,8 @@ private:
         info(234, T("Vurgu rengi", "Accent color"), ACCENTS[s_.accent].name());
         info(292, T("Maskot", "Mascot"), avatarName(s_.avatar));
         info(350, T("Kontrol eli", "Control hand"), Ui::handModeName(s_.hand));
-        info(466, "Dil / Language", s_.lang == LANG_EN ? "English" : "Türkçe");
+        info(466, "Dil / Language", langInfo(s_.lang).name);
         info(408, T("Kalibrasyon", "Calibration"), s_.calValid ? std::string(T("Sana özel", "Personal")) : std::string(T("Varsayılan", "Default")));
-        info(524, T("Sesli komut", "Voice commands"), voiceState());
         text(f_.regular, "Ataby Kinext " KINEXT_VERSION, ix, 600, 18, { 120, 120, 130, 255 });
         text(f_.regular, T("Microsoft ile bağlantılı değildir", "Not affiliated with Microsoft"), ix, 624, 16, { 110, 110, 120, 255 });
     }
@@ -1048,13 +1006,14 @@ private:
         DrawLineEx({ c.x, c.y + s * 0.12f }, { c.x - s * 0.17f, c.y + s * 0.48f }, t, col);
         DrawLineEx({ c.x, c.y + s * 0.12f }, { c.x + s * 0.17f, c.y + s * 0.48f }, t, col);
     }
-    void drawEngagePrompt(int need) {
+    void drawEngagePrompt(int need, int turnOf = 0) {
         const float w = need == 2 ? 820.f : 560.f, h = 330.f, x = VW / 2.f - w / 2, y = VH / 2.f - h / 2;
         DrawRectangle(0, 0, VW, VH, { 0, 0, 0, 90 });
         DrawRectangleRounded({ x, y, w, h }, 0.12f, 12, { 12, 22, 40, 255 });
         DrawRectangleRoundedLinesEx({ x, y, w, h }, 0.12f, 12, 3, ColorAlpha(accent_, 0.9f));
-        textCenter(f_.bold, T("Kollarını yana aç", "Spread your arms"), VW / 2.f, y + 22, 44, WHITE);
-        textCenter(f_.regular, need == 2 ? T("İki oyuncu da kollarını yana açıp biraz beklesin", "Both players: hold your arms out to the sides")
+        textCenter(f_.bold, turnOf == 1 ? T("Sıra: 1. Oyuncu", "Player 1's turn") : turnOf == 2 ? T("Sıra: 2. Oyuncu", "Player 2's turn") : T("Kollarını yana aç", "Spread your arms"),
+                   VW / 2.f, y + 22, 44, turnOf == 2 ? Color{ 120, 200, 255, 255 } : turnOf == 1 ? Color{ 255, 215, 80, 255 } : WHITE);
+        textCenter(f_.regular, turnOf ? T("Kameranın önüne geç, kollarını yana açıp biraz bekle", "Step in front of the camera and hold your arms out to the sides") : need == 2 ? T("İki oyuncu da kollarını yana açıp biraz beklesin", "Both players: hold your arms out to the sides")
                                          : T("Oyuna katılmak için kollarını yana açıp biraz bekle", "Hold your arms out to the sides to join"),
                    VW / 2.f, y + 76, 24, { 200, 215, 235, 255 });
         const Skeleton* src[2] = { &body_, &body2_ };
@@ -1076,7 +1035,11 @@ private:
 
     void playing(float dt) {
         if (!current_) { go(Scene::Dashboard); return; }
-        const int need = players_ == 2 ? 2 : 1;
+        const bool turns = players_ == 2 && current_->takesTurns();
+        const int need = players_ == 2 && !turns ? 2 : 1;
+        // sira degisti: yeni oyuncu kollarini yana acip devralmali
+        if (turns && current_->turnPlayer() != turnSeen_) { turnSeen_ = current_->turnPlayer(); engaged_[0] = false; holdT_[0] = 0; }
+        if (!turns) turnSeen_ = 0;
         updateEngage(dt, need);
         static const Skeleton none{};
         const Skeleton& b1 = engaged_[0] ? body_ : none;
@@ -1085,7 +1048,7 @@ private:
         GameAction a = current_->frame(ctx);
         bool waiting = false;
         for (int k = 0; k < need; ++k) waiting |= !engaged_[k];
-        if (waiting && !current_->finished()) drawEngagePrompt(need);
+        if (waiting && !current_->finished()) drawEngagePrompt(need, turns ? current_->turnPlayer() + 1 : 0);
         if (current_->finished() && !saved_) { s_.save(); saved_ = true; }
         if (a == GameAction::Restart) { current_->reset(); saved_ = false; }
         if (a == GameAction::Exit) go(Scene::Dashboard);
@@ -1109,6 +1072,7 @@ private:
     // oyuna katilma (T pozu)
     static constexpr float ENGAGE_HOLD = 0.7f;
     bool engaged_[2] = {};
+    int turnSeen_ = 0;
     float holdT_[2] = {}, lostT_[2] = {};
     bool multiOn_ = false;
     Color accent_{};
@@ -1133,10 +1097,6 @@ private:
     // kendi karakterleri
     float charScan_ = 0;
     int avatarPage_ = 0;
-    // sesli komut
-    Voice voice_;
-    int voiceLang_ = -1;
-    bool voicePending_ = false;
 };
 
 int main() {
@@ -1145,6 +1105,23 @@ int main() {
 
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT | FLAG_MSAA_4X_HINT);
     InitWindow(VW, VH, "Ataby Kinext " KINEXT_VERSION);
+    if (!IsWindowReady()) {   // ekran karti OpenGL 2.1'i bile desteklemiyor ya da surucu yok
+        const char* msg =
+            "Ekran kartın Ataby Kinext'i desteklemiyor (OpenGL 2.1 gerekli).\n"
+            "Ekran kartı sürücüsünü güncellemeyi dene. Sorun sürerse bu bilgisayarda Ataby Kinext çalışamaz.\n\n"
+            "Your graphics card does not support Ataby Kinext (OpenGL 2.1 required).\n"
+            "Try updating the graphics driver. If the problem continues, Ataby Kinext can't run on this PC.";
+#ifdef _WIN32
+        MessageBoxW(nullptr,
+            L"Ekran kart\u0131n Ataby Kinext'i desteklemiyor (OpenGL 2.1 gerekli).\n"
+            L"Ekran kart\u0131 s\u00fcr\u00fcc\u00fcs\u00fcn\u00fc g\u00fcncellemeyi dene. Sorun s\u00fcrerse bu bilgisayarda Ataby Kinext \u00e7al\u0131\u015famaz.\n\n"
+            L"Your graphics card does not support Ataby Kinext (OpenGL 2.1 required).\n"
+            L"Try updating the graphics driver. If the problem continues, Ataby Kinext can't run on this PC.",
+            L"Ataby Kinext", 0x10 /* MB_ICONERROR */);
+#endif
+        std::fprintf(stderr, "%s\n", msg);
+        return 1;
+    }
     SetWindowMinSize(640, 360);
     SetTargetFPS(60);
     SetExitKey(KEY_NULL);   // ESC pencereyi kapatmasin, menude geri gitsin

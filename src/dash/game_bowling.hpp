@@ -29,6 +29,8 @@ public:
     bool finished() const override { return players_ == 2 ? overAll_ : over_; }
     bool supportsTwoPlayers() const override { return true; }
     void setPlayers(int n) override { players_ = n == 2 ? 2 : 1; }
+    bool takesTurns() const override { return true; }
+    int turnPlayer() const override { return cur_; }
 
     // Klavye ve test: topu al / at
     void grab(int hand) { if (state_ == State::Pickup) { holdHand_ = hand; setState(State::Hold); hist_.clear(); } }
@@ -45,11 +47,7 @@ public:
 
     // Iki kisilik: sirasi gelen oyuncunun iskeleti oyunu yonetir (sirayla atis, her karede el degisir)
     GameAction frame(GameContext& c) override {
-        if (players_ == 2 && c.body2) {
-            const Skeleton& active = cur_ == 0 ? c.body : *c.body2;
-            GameContext cc{ c.fonts, c.ui, c.accent, c.avatar, c.dt, active, c.time, c.hand, c.body2, 2 };
-            return frameImpl(cc);
-        }
+        // sirayla: kamera tek kisiyi izler, o an sirasi gelen oyuncudur (c.body)
         return frameImpl(c);
     }
     GameAction frameImpl(GameContext& c) {
@@ -65,7 +63,7 @@ public:
 
         // --- oyuncunun yeri (nisan): kalcanin yatay konumu ---
         if (present && (state_ == State::Pickup || state_ == State::Hold || state_ == State::ChooseHand)) {
-            const float mid = players_ == 2 ? (cur_ == 0 ? 0.33f : 0.67f) : 0.5f;   // iki kisilik: herkes kendi yarisinda
+            const float mid = 0.5f;   // sirayla oynandigi icin herkes ortada durur
             float target = std::clamp(-(c.body[HipCenter].x - mid) * 2.2f, -0.42f, 0.42f);
             playerX_ += (target - playerX_) * (std::min)(1.f, dt * 6.f);
         }

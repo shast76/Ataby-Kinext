@@ -1,6 +1,7 @@
 #include "pose.hpp"
 #include <opencv2/imgproc.hpp>
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 
@@ -181,8 +182,8 @@ bool PoseEstimator::boxFromKeypoints(const Keypoints& kp, int imgW, int imgH) {
         minY = (std::min)(minY, k.y); maxY = (std::max)(maxY, k.y);
         ++good;
     }
-    bool torsoOk = kp[L_SHOULDER].score > minScore && kp[R_SHOULDER].score > minScore &&
-                   (kp[L_HIP].score > minScore || kp[R_HIP].score > minScore);
+    // Iki omuz yeter: kameraya yakin ya da oturarak oynarken kalca gorunmeyebilir, kisi yine de kaybedilmesin
+    bool torsoOk = kp[L_SHOULDER].score > minScore && kp[R_SHOULDER].score > minScore;
     if (good < 6 || !torsoOk) { hasBox_ = false; return false; }
     // kollar hizli hareket edebilir: kutu biraz daha genis tutulur (ozellikle yana)
     float cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
@@ -191,7 +192,14 @@ bool PoseEstimator::boxFromKeypoints(const Keypoints& kp, int imgW, int imgH) {
     if (w / h > aspect) h = w / aspect; else w = h * aspect;
     const float maxH = static_cast<float>(imgH) * 1.6f;
     if (h > maxH) { h = maxH; w = h * aspect; }
-    box_ = cv::Rect2f(cx - w / 2, cy - h / 2, w, h);
+    cv::Rect2f nb(cx - w / 2, cy - h / 2, w, h);
+    if (hasBox_) {
+        // kutu her karede ziplamasin: yumusak takip (buyuk hareketlerde hizli, durgunken sakin)
+        float move = std::hypot(nb.x + nb.width / 2 - (box_.x + box_.width / 2), nb.y + nb.height / 2 - (box_.y + box_.height / 2)) / (std::max)(1.f, box_.height);
+        float a = std::clamp(0.25f + move * 3.f, 0.25f, 1.f);
+        nb = cv::Rect2f(box_.x + (nb.x - box_.x) * a, box_.y + (nb.y - box_.y) * a, box_.width + (nb.width - box_.width) * a, box_.height + (nb.height - box_.height) * a);
+    }
+    box_ = nb;
     hasBox_ = true;
     (void)imgW;
     return true;

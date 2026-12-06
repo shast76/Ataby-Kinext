@@ -21,13 +21,19 @@
 
 ## Download
 
-Get **Ataby-Kinext-1.5.0-Setup.exe** from the [Releases](https://github.com/shast76/Ataby-Kinext/releases) page and run it. The installer includes everything you need, and updating keeps your settings and high scores.
+Get **Ataby-Kinext-1.5.2-Setup.exe** from the [Releases](https://github.com/shast76/Ataby-Kinext/releases) page and run it. The installer includes everything you need, and updating keeps your settings and high scores.
 
 Place the camera on top of the TV or at chest height and stand 2–3 m back (or turn on **Seated mode**). Raise your hand to get the cursor.
 
-**Debian / Ubuntu (beta):** download `kinext_1.5.0_amd64.deb` from the same page and run `sudo apt install ./kinext_1.5.0_amd64.deb`.
+**Debian / Ubuntu (beta):** download `kinext_1.5.2_amd64.deb` from the same page and run `sudo apt install ./kinext_1.5.2_amd64.deb`.
 
 ## What's new
+
+### 1.5.2
+- **6 languages** and steadier body tracking that no longer loses you up close or seated.
+- Table Tennis gets a real serve: toss the ball with your free hand, then hit it.
+- Two-player Bowling takes turns with one camera. Aero Road gets gradual gas, crashes and finer steering.
+- Runs on older graphics cards (OpenGL 2.1). Voice commands were removed.
 
 ### 1.5.0 — First Stable Release
 - **Aero Road**, a new driving game: steer an imaginary wheel, race three opponents and finish every level with parallel parking. Drive in Aero City, Beach, Woods or Desert.
@@ -51,8 +57,8 @@ Place the camera on top of the TV or at chest height and stand 2–3 m back (or 
 - **Xbox One style dashboard** with Metro tiles and a selectable accent color
 - **Hand control:** hold the hand cursor over a tile until the ring fills. Mouse and controller work too.
 - **Mascots:** you appear as a mascot, never as the camera image. You can also [draw your own character](docs/CHARACTERS.md).
-- **Seated mode**, **two-player mode**, **calibration**, **Turkish and English**
-- **Voice commands** (Windows, offline): turn them on in Settings and say e.g. `Kinext, play bowling`
+- **Seated mode**, **two-player mode**, **calibration**
+- **6 languages:** English, Turkish, German, French, Spanish and Russian
 
 ## System requirements
 

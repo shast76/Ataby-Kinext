@@ -122,7 +122,7 @@ public:
         else if (two && !over_ && state_ == State::Serve && stateTime_ > 0.6f)
             hint = T("Servis sende: raketi topa vur!", "Your serve: hit the ball!");
         else if (!over_ && state_ == State::Serve && server_ == 0 && stateTime_ > 0.6f)
-            hint = T("Servis sende: raketi topa vur!", "Your serve: swing the paddle at the ball!");
+            hint = tossed_ ? T("Şimdi vur!", "Now hit it!") : T("Servis sende: topu boş elinle havaya at, sonra vur!", "Your serve: toss the ball with your free hand, then hit it!");
         else if (!over_ && me_ + opp_ == 0 && state_ == State::Rally && toPlayer_)
             hint = T("Raketi topun önüne getir, savur!", "Put your paddle in front of the ball and swing!");
         if (!hint.empty()) {
@@ -167,6 +167,7 @@ private:
         ball_ = server_ == 0 ? Vector3{ playerX_ + (hand_ ? -0.35f : 0.35f), 1.1f, PLAYER_Z + 0.45f } : Vector3{ oppX_, 1.1f, OPP_Z - 0.3f };
         hist2_.clear();
         vel_ = {};
+        tossed_ = false;
     }
     void pointTo(int who, const std::string& why) {
         if (state_ == State::Point) return;
@@ -187,11 +188,26 @@ private:
         switch (state_) {
         case State::Serve:
             if (server_ == 0) {
-                // top oyuncunun raket tarafinda havada asili, hafifce zipliyor
-                ball_ = { playerX_ + (hand_ ? -0.38f : 0.38f), 1.05f + 0.06f * std::sin(stateTime_ * 5.f), PLAYER_Z + 0.5f };
-                Vector3 v = racketVel();
-                bool contact = Vector3Distance(racket, ball_) < 0.4f && Vector3Length(v) > 0.6f;
-                if (stateTime_ > 0.6f && (contact || IsKeyPressed(KEY_SPACE))) playerShot(ball_, v, true);
+                // gercek servis: top bos elde durur, eli yukari kaldirinca havaya atilir, sonra raketle vurulur
+                const Joint fj = hand_ == 1 ? HandLeft : HandRight;    // raketi tutmayan el (varsayilan: sol)
+                Vector3 hp = body.valid ? body[fj] : Vector3{ playerX_ + (hand_ ? 0.3f : -0.3f), 1.0f, PLAYER_Z + 0.35f };
+                float handVy = dt > 0 ? (hp.y - lastFreeY_) / dt : 0.f;
+                lastFreeY_ = hp.y;
+                if (!tossed_) {
+                    ball_ = Vector3Add(hp, { 0, 0.07f, 0.04f });              // avucun ustunde
+                    if (stateTime_ > 0.6f && (handVy > 1.1f || IsKeyPressed(KEY_SPACE))) {
+                        tossed_ = true;
+                        vel_ = { 0, std::clamp(handVy * 1.15f, 2.4f, 3.6f), 0.15f };
+                        if (IsKeyPressed(KEY_SPACE)) vel_.y = 3.0f;
+                    }
+                } else {
+                    vel_.y -= G * dt;
+                    ball_ = Vector3Add(ball_, Vector3Scale(vel_, dt));
+                    Vector3 v = racketVel();
+                    bool contact = Vector3Distance(racket, ball_) < 0.42f && Vector3Length(v) > 0.6f;
+                    if (contact || (IsKeyPressed(KEY_SPACE) && vel_.y < 1.5f)) playerShot(ball_, v, true);
+                    else if (vel_.y < 0 && ball_.y < hp.y - 0.2f) { tossed_ = false; say(T("Tekrar at!", "Toss again!"), WHITE, 0.9f); }   // vurulamadi: top ele geri doner (ceza yok)
+                }
             } else if (racket2) {   // 2. oyuncunun servisi: top onunde asili
                 ball_ = { oppX_ + 0.38f, 1.05f + 0.06f * std::sin(stateTime_ * 5.f), -PLAYER_Z - 0.5f };
                 Vector3 v = vel2();
@@ -611,6 +627,8 @@ private:
     int me_ = 0, opp_ = 0, server_ = 0, servesLeft_ = 2, rally_ = 0, bounced_ = 0, hand_ = 1;
     bool over_ = false, won_ = false, toPlayer_ = false, hitThisWay_ = false, lastSmash_ = false;
     float playerX_ = 0, oppX_ = 0, oppHandOff_ = 0.45f, oppSwing_ = 0, racketTilt_ = 0, shotPower_ = 0;
+    bool tossed_ = false;
+    float lastFreeY_ = 0;
     Vector3 ball_{}, vel_{}, camPos_{}, camTarget_{}, cam2Pos_{}, cam2Target_{};
     std::deque<Sample> hist_, hist2_;
     int players_ = 1;

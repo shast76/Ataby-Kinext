@@ -30,6 +30,9 @@ public:
     // Iki kisilik mod destegi (kamerada iki kisi): oyun destekliyorsa secim ekrani cikar
     virtual bool supportsTwoPlayers() const { return false; }
     virtual void setPlayers(int n) { (void)n; }
+    // Sirayla oynanan oyunlar: iki kisi ayni anda algilanmaz, sirasi gelen kollarini yana acip devralir
+    virtual bool takesTurns() const { return false; }
+    virtual int turnPlayer() const { return 0; }
     // bot rakibin zorlugu (0 kolay, 1 orta, 2 zor); oyuncu sayisi ekraninda secilir
     virtual bool hasLevels() const { return false; }
     virtual void setLevel(int l) { (void)l; }

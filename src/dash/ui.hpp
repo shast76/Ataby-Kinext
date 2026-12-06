@@ -35,11 +35,16 @@ struct Fonts {
     Font light{}, regular{}, bold{};
 
     void load() {
-        const char* charset =
-            " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
-            "ÇçĞğİıÖöŞşÜüâî•…·×→←●○";
-        int count = 0;
-        int* cps = LoadCodepoints(charset, &count);
+        // Harfler: Latin + Latin-1 + Latin Extended-A (Turkce, Almanca, Fransizca, Ispanyolca) + Kiril (Rusca)
+        std::vector<int> cpv;
+        auto range = [&](int a, int z) { for (int c = a; c <= z; ++c) cpv.push_back(c); };
+        range(0x20, 0x7E);     // ASCII
+        range(0xA0, 0xFF);     // Latin-1: ä ö ü ß é è ç ñ ¿ ¡ « » ...
+        range(0x100, 0x17F);   // Latin Extended-A: ğ ı ş İ œ ...
+        range(0x400, 0x45F);   // Kiril: А-я, Ё ё
+        for (int c : { 0x2022, 0x2026, 0x2192, 0x2190, 0x25CF, 0x25CB, 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x201E, 0x20AC, 0x2116 }) cpv.push_back(c);
+        int* cps = cpv.data();
+        int count = static_cast<int>(cpv.size());
         light   = loadFirst({ "C:/Windows/Fonts/segoeuil.ttf", "C:/Windows/Fonts/segoeui.ttf",
                               "/usr/share/fonts/truetype/dejavu/DejaVuSans-ExtraLight.ttf",
                               "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" }, cps, count);
@@ -47,7 +52,6 @@ struct Fonts {
                               "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" }, cps, count);
         bold    = loadFirst({ "C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/segoeui.ttf",
                               "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" }, cps, count);
-        UnloadCodepoints(cps);
     }
 
 private:

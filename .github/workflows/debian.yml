@@ -6,6 +6,11 @@ name: Debian package
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach the .deb to (leave empty to only build)"
+        required: false
+        default: ""
   release:
     types: [published]
 
@@ -83,7 +88,7 @@ jobs:
       - name: Build Kinext
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/opt/deps \
-            -DONNXRUNTIME_DIR=$PWD/third_party/onnxruntime
+            -DONNXRUNTIME_DIR=$PWD/third_party/onnxruntime -DKINEXT_GL21=OFF
           cmake --build build --target kinext_dashboard
           # NuGet paketinde sadece libonnxruntime.so var; program SONAME adiyla arar
           S=$(objdump -p build/lib/libonnxruntime.so | awk '/SONAME/{print $2}')
@@ -104,9 +109,14 @@ jobs:
           path: "*.deb"
 
       - name: Attach to release
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || inputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: |
           apt-get install -y --no-install-recommends gh || true
-          gh release upload "${{ github.event.release.tag_name }}" *.deb --clobber -R "${{ github.repository }}"
+          # remove older .deb files from this release so only the new one is offered
+          for a in $(gh release view "$TAG" -R "${{ github.repository }}" --json assets -q '.assets[].name' | grep '\.deb$' || true); do
+            case " $(ls *.deb) " in *" $a "*) ;; *) gh release delete-asset "$TAG" "$a" -y -R "${{ github.repository }}" ;; esac
+          done
+          gh release upload "$TAG" *.deb --clobber -R "${{ github.repository }}"

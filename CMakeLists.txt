@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Kinext VERSION 1.5.0 LANGUAGES CXX)
+project(Kinext VERSION 1.5.2 LANGUAGES C CXX)
 add_compile_definitions(KINEXT_VERSION="${PROJECT_VERSION}")   # build_release.bat sorar
 
 set(CMAKE_CXX_STANDARD 20)
@@ -14,7 +14,18 @@ else()
 endif()
 
 find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs highgui videoio)
-find_package(raylib CONFIG REQUIRED)
+# raylib: eski ekran kartlari (Intel HD 3000 gibi, OpenGL 3.3 yok) da calissin diye OpenGL 2.1 ile derlenir.
+# Kinext ozel shader kullanmadigi icin goruntu ayni kalir.
+option(KINEXT_GL21 "raylib'i OpenGL 2.1 ile derle (eski GPU destegi)" ON)
+if(KINEXT_GL21 AND EXISTS ${CMAKE_SOURCE_DIR}/third_party/raylib/CMakeLists.txt)
+    # raylib kaynak kodu projede (third_party/raylib); internet ya da git gerekmez
+    set(OPENGL_VERSION "2.1" CACHE STRING "" FORCE)
+    set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(CUSTOMIZE_BUILD OFF CACHE BOOL "" FORCE)
+    add_subdirectory(${CMAKE_SOURCE_DIR}/third_party/raylib ${CMAKE_BINARY_DIR}/raylib EXCLUDE_FROM_ALL)
+else()
+    find_package(raylib CONFIG REQUIRED)
+endif()
 find_package(Threads REQUIRED)
 
 find_path(ORT_INCLUDE onnxruntime_cxx_api.h
@@ -48,11 +59,8 @@ target_link_libraries(kinext PRIVATE kinext_core)
 add_executable(kinext_games src/games_main.cpp)  # eski OpenCV oyunlari (test icin)
 target_link_libraries(kinext_games PRIVATE kinext_core)
 
-add_executable(kinext_dashboard src/dash/dashboard_main.cpp src/voice.cpp)   # ana program: dashboard + magaza + oyunlar + sesli komut
+add_executable(kinext_dashboard src/dash/dashboard_main.cpp)   # ana program: dashboard + magaza + oyunlar
 target_link_libraries(kinext_dashboard PRIVATE kinext_core raylib)
-if(WIN32)
-    target_link_libraries(kinext_dashboard PRIVATE sapi ole32)   # sesli komut (Windows konusma tanima)
-endif()
 if(WIN32)
     target_sources(kinext_dashboard PRIVATE src/dash/kinext.rc)   # exe ikonu
 endif()

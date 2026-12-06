@@ -170,7 +170,7 @@ public:
         dt = std::clamp(dt, 1.f / 120.f, 0.2f);
         if (!in.valid) {
             lostAll_ += dt;
-            if (lostAll_ < 0.15f && last_.valid) return last_;  // tek tuk kare kaybinda goruntuyu koru
+            if (lostAll_ < 0.35f && last_.valid) return last_;  // tek tuk kare kaybinda goruntuyu koru
             reset();
             return in;
         }
@@ -185,7 +185,7 @@ public:
             bool legs = i >= HipLeft;   // HipLeft..FootRight
             if (j.state == TrackState::NotTracked) {
                 lost_[i] += dt;
-                if (last_.valid && last_.joints[i].state != TrackState::NotTracked && lost_[i] < 0.25f)
+                if (last_.valid && last_.joints[i].state != TrackState::NotTracked && lost_[i] < 0.45f)
                     out.joints[i] = { last_.joints[i].x, last_.joints[i].y, TrackState::Inferred };
                 continue;
             }
@@ -197,7 +197,7 @@ public:
             }
             lost_[i] = 0;
             // Govde birimine gore filtrele: kameraya yakin/uzak durmak ayari degistirmesin
-            float minCut = legs ? 1.0f : 1.4f, beta = legs ? 0.8f : 0.6f;
+            float minCut = legs ? 0.8f : 1.0f, beta = legs ? 0.8f : 1.1f;   // durgunken daha az titreme, hizli harekette daha az gecikme
             out.joints[i].x = fx_[i].filter(j.x / k, dt, minCut, beta) * k;
             out.joints[i].y = fy_[i].filter(j.y / k, dt, minCut, beta) * k;
         }

@@ -27,8 +27,7 @@ struct Settings {
     std::string phoneUrl;
     bool usePhone = false;
     std::string phoneCode;   // Kinext Camera eslesme kodu (6 hane), ilk acilista uretilir
-    bool voice = false;                  // sesli komutlar
-    bool upperOnly = false;              // sadece ust vucut: bacaklar kameradan alinmaz
+    bool upperOnly = true;               // varsayilan: sadece ust vucut (oturarak): bacaklar kameradan alinmaz
     std::string name;
     std::string lastGame = "balloon";
     int level = 1;                       // son secilen bot zorlugu (0 kolay, 1 orta, 2 zor)
@@ -84,7 +83,6 @@ struct Settings {
                 else if (k == "phone_url") phoneUrl = v;
                 else if (k == "use_phone") usePhone = v == "1";
                 else if (k == "phone_code") phoneCode = v;
-                else if (k == "voice") voice = v == "1";
                 else if (k == "upper_only") upperOnly = v == "1";
                 else if (k == "name" && !v.empty()) name = v;
                 else if (k == "last") lastGame = v;
@@ -113,7 +111,6 @@ struct Settings {
             << "phone_url=" << phoneUrl << "\n"
             << "use_phone=" << (usePhone ? 1 : 0) << "\n"
             << "phone_code=" << phoneCode << "\n"
-            << "voice=" << (voice ? 1 : 0) << "\n"
             << "upper_only=" << (upperOnly ? 1 : 0) << "\n"
             << "name=" << name << "\n"
             << "last=" << lastGame << "\n"
@@ -127,7 +124,7 @@ struct Settings {
         setupDone = false;
         accent = 0; avatar = 1000; avatarName.clear(); look.clear(); camera = 0; hand = 0;
         calValid = false; calSide = 1; calTLx = calTLy = calBRx = calBRy = 0;
-        phoneUrl.clear(); usePhone = false; voice = false; upperOnly = false;
+        phoneUrl.clear(); usePhone = false; upperOnly = true;
         lastGame = "balloon";
         for (auto& [k, v] : best) v = 0;
         const char* user = std::getenv("USERNAME");
