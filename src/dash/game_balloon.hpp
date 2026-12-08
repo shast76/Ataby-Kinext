@@ -4,6 +4,7 @@
 #include "games.hpp"
 #include "avatar3d.hpp"
 #include "aero.hpp"
+#include "fx.hpp"
 
 class BalloonGame : public Game {
 public:
@@ -12,6 +13,7 @@ public:
     void reset() override {
         balloons_.clear(); parts_.clear();
         time_ = 0; spawn_ = 0.6f; score_ = 0; missed_ = 0; over_ = false;
+        combo_ = 0; comboT_ = 0; bump_ = 0; lastTick_ = -1; fx_.clear(); pending_.clear();
     }
     int score() const override { return score_; }
     bool finished() const override { return over_; }
@@ -44,12 +46,23 @@ public:
                     d.z *= 0.4f;   // derinlikte affedici: kamera derinligi olcemez
                     if (Vector3Length(d) < R + 0.12f) popped = true;
                 }
-                if (popped) { ++score_; burst(it->p, it->color); it = balloons_.erase(it); }
+                if (popped) {
+                    // art arda patlatma: 0.9 sn icinde gelen her balon combo'yu buyutur, combo 3+ ise 2 puan
+                    combo_ = comboT_ > 0 ? combo_ + 1 : 1; comboT_ = 0.9f;
+                    int pts = combo_ >= 3 ? 2 : 1;
+                    score_ += pts; bump_ = 1.f;
+                    burst(it->p, it->color);
+                    pending_.push_back({ it->p, it->color, pts, combo_ });
+                    it = balloons_.erase(it);
+                }
                 else if (it->p.y > 3.2f) { ++missed_; it = balloons_.erase(it); }
                 else ++it;
             }
             if (time_ >= DURATION) { over_ = true; if (best_ && score_ > *best_) *best_ = score_; }
         }
+        comboT_ = (std::max)(0.f, comboT_ - dt);
+        bump_ = (std::max)(0.f, bump_ - dt * 4.f);
+        fx_.update(dt);
         for (auto& p : parts_) { p.p = Vector3Add(p.p, Vector3Scale(p.v, dt)); p.v.y -= 6.f * dt; p.life -= dt; }
         parts_.erase(std::remove_if(parts_.begin(), parts_.end(), [](const Part& p) { return p.life <= 0; }), parts_.end());
 
@@ -84,9 +97,34 @@ public:
         r3d::endScene();
         aero::endKeepAlpha();
 
+        // patlamalar: 3D konum ekrana cevrilip halka, parcacik ve ucan puan
+        for (const auto& e : pending_) {
+            Vector2 sp = fx::toScreen(e.p, cam);
+            fx_.ring(sp, e.color, 80.f);
+            fx_.burst(sp, e.color, 14, 360.f, 6.f);
+            std::string t = "+" + std::to_string(e.pts);
+            fx_.popup(sp, t, e.pts > 1 ? Color{ 255, 215, 80, 255 } : WHITE, e.pts > 1 ? 46.f : 38.f);
+            if (e.combo >= 3) fx_.popup({ sp.x, sp.y - 54 }, "COMBO x" + std::to_string(e.combo), { 255, 140, 60, 255 }, 30.f, 1.0f);
+        }
+        pending_.clear();
+        fx_.draw(c.fonts);
+
         // ---------------- arayuz ----------------
         int left = static_cast<int>(std::ceil(DURATION - time_));
-        topBar(c, T("Puan ", "Score ") + std::to_string(score_), std::to_string((std::max)(left, 0)), T("Kaçan ", "Missed ") + std::to_string(missed_));
+        topBar(c, "", std::to_string((std::max)(left, 0)), T("Kaçan ", "Missed ") + std::to_string(missed_));
+        {   // puan: her patlamada kisa bir "zipla"
+            float k = 1.f + bump_ * 0.35f;
+            std::string s = T("Puan ", "Score ") + std::to_string(score_);
+            float sz = 34.f * k;
+            text(c.fonts.bold, s, 28, 32 - sz / 2, sz, { 255, 215, 80, 255 });
+        }
+        // son 5 saniye: ortada buyuk, nabiz gibi atan geri sayim
+        if (!over_ && present && left <= 5 && left > 0) {
+            if (left != lastTick_) { lastTick_ = left; tickT_ = 1.f; }
+            tickT_ = (std::max)(0.f, tickT_ - dt * 1.6f);
+            float k = 1.f + tickT_ * 0.6f;
+            textCenterShadow(c.fonts.bold, std::to_string(left), VW / 2.f, VH * 0.2f - 60 * k, 120 * k, ColorAlpha({ 255, 90, 80, 255 }, 0.35f + tickT_ * 0.6f));
+        }
         if (!present && !over_) waitingForPlayer(c);
         else if (time_ < 3.f && !over_) textCenterShadow(c.fonts.light, T("Balonları ellerinle patlat!", "Pop the balloons with your hands!"), VW / 2.f, VH * 0.16f, 46, WHITE);
         if (over_) return resultScreen(c, T("Süre bitti!", "Time's up!"), score_, best_ ? *best_ : score_);
@@ -163,6 +201,11 @@ private:
     std::vector<Balloon> balloons_;
     std::vector<Part> parts_;
     std::mt19937 rng_{ std::random_device{}() };
+    struct PopEvt { Vector3 p; Color color; int pts, combo; };
+    std::vector<PopEvt> pending_;
+    fx::Layer fx_;
+    int combo_ = 0, lastTick_ = -1;
+    float comboT_ = 0, bump_ = 0, tickT_ = 0;
     float time_ = 0, spawn_ = 0, px_ = 0;
     int score_ = 0, missed_ = 0;
     bool over_ = false;

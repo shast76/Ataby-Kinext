@@ -10,6 +10,8 @@
 #include "game_golf.hpp"
 #include "game_aeroroad.hpp"
 #include "settings.hpp"
+#include "../recorder.hpp"
+#include <cstdlib>
 #include <cstdio>
 #ifdef _WIN32
 // windows.h raylib ile cakistigi icin sadece MessageBoxW bildirilir (user32)
@@ -29,6 +31,7 @@ enum class Tab { Home, Games, Store, Settings };
 
 class App {
 public:
+    void notify(const std::string& msg) { toast(msg); }
     App(Fonts& f, Settings& s, Tracker& tr, bool trackerOk, Texture2D logo)
         : f_(f), s_(s), tracker_(tr), trackerOk_(trackerOk), logo_(logo) {
         games_["balloon"] = std::make_unique<BalloonGame>(&s_.best["balloon"]);
@@ -1178,6 +1181,21 @@ int main() {
 
     while (!WindowShouldClose() && !app.quit) {
         if (IsKeyPressed(KEY_F11)) ToggleBorderlessWindowed();
+        // F10: kayit modu (oyun ekrani + kamera, iki ayri video). Klasor: Videolar/Ataby Kinext
+        if (IsKeyPressed(KEY_F10)) {
+            if (recorder().active()) {
+                recorder().stop();
+                SetWindowTitle("Ataby Kinext " KINEXT_VERSION);
+                app.notify(std::string(T("Kayıt kaydedildi: ", "Recording saved: ")) + recorder().lastFolder());
+            } else {
+                const char* home = std::getenv("USERPROFILE");
+                if (!home) home = std::getenv("HOME");
+                std::string dir = std::string(home ? home : ".") + "/Videos/Ataby Kinext";
+                recorder().start(dir);
+                SetWindowTitle("\u25CF REC  Ataby Kinext " KINEXT_VERSION);
+                app.notify(T("Kayıt başladı (durdurmak için F10)", "Recording started (F10 to stop)"));
+            }
+        }
 
         // Sanal 1280x720 ekrani pencereye sigdir (kenarlarda siyah bant)
         float scale = (std::min)(GetScreenWidth() / static_cast<float>(VW), GetScreenHeight() / static_cast<float>(VH));
@@ -1191,6 +1209,11 @@ int main() {
         rlScalef(SS, SS, 1.f);   // 1280x720 sanal koordinatlar 2 kat dokuya
         app.frame((std::min)(GetFrameTime(), 0.1f));
         EndTextureMode();
+        if (recorder().wantsGameFrame()) {   // kayit: ekrandaki goruntu (bildirim yazilari dahil)
+            Image shot = LoadImageFromTexture(target.texture);
+            recorder().pushGame(static_cast<const unsigned char*>(shot.data), shot.width, shot.height, true);
+            UnloadImage(shot);
+        }
 
         BeginDrawing();
         ClearBackground(BLACK);
@@ -1199,6 +1222,7 @@ int main() {
         EndDrawing();
     }
 
+    recorder().stop();
     settings.save();
     tracker.stop();
     UnloadRenderTexture(target);

@@ -95,6 +95,9 @@ inline bool backPressed() {
 class Ui {
 public:
     static constexpr float HOLD = 1.0f;
+    static constexpr float SETTLE = 1.0f;      // halka dolmaya baslamadan once elin durmasi icin sure
+    static constexpr float SLOW = 450.f;       // bu hizin (piksel/sn) ustunde halka dolmaz: gecip giden el secim yapmasin
+    static constexpr float REARM = 90.f;       // secimden sonra el bu kadar hareket etmeden yeni secim baslamaz
 
     // Imleci yoneten el: 0 = otomatik (hangisi yukaridaysa), 1 = sol el, 2 = sag el
     enum HandMode { HAND_AUTO = 0, HAND_LEFT = 1, HAND_RIGHT = 2 };
@@ -140,6 +143,10 @@ public:
             if (lostTime_ > 0.5f) { handSeen_ = false; activeHand_ = -1; }
         }
         handActive_ = handSeen_ && mouseTime_ <= 0.f;
+        if (!armed_) {
+            float ax = handPos_.x - armPos_.x, ay = handPos_.y - armPos_.y;
+            if (!handActive_ || ax * ax + ay * ay > REARM * REARM) armed_ = true;
+        }
         cursor_ = handActive_ ? handPos_ : m;
         updatePad(dt, m);
     }
@@ -218,10 +225,16 @@ public:
         claimed_ = true;
         if (clicked_ && !handActive_) { clicked_ = false; hoverId_.clear(); return true; }
         if (!handActive_) return false;
-        if (!current) { hoverId_ = id; holdTime_ = 0; holdMax_ = hold; }
-        holdTime_ += dt_;
+        // Az once bir sey secildiyse: el yerinden oynamadan yeni ekrandaki ogeyi secme
+        if (!armed_) return false;
+        if (!current) { hoverId_ = id; holdTime_ = -SETTLE; holdMax_ = hold; }
+        if (speed_ < SLOW) holdTime_ += dt_;      // el hizla geciyorsa halka dolmaz
         graceTime_ = 0;
-        if (holdTime_ >= hold) { hoverId_.clear(); holdTime_ = 0; return true; }
+        if (holdTime_ >= hold) {
+            hoverId_.clear(); holdTime_ = 0;
+            armed_ = false; armPos_ = cursor_;
+            return true;
+        }
         return false;
     }
     bool hovered(Rectangle r) const { return !blocked_ && inside(cursor_, r); }
@@ -249,7 +262,7 @@ public:
         } else {
             drawHandShape(p, 1.f, { 255, 255, 255, 205 }, leftHand);
         }
-        if (!hoverId_.empty() && holdMax_ > 0) {
+        if (!hoverId_.empty() && holdMax_ > 0 && holdTime_ > 0) {
             float a = std::clamp(holdTime_ / holdMax_, 0.f, 1.f);
             DrawRing(p, 40, 46, -90, 270, 48, { 255, 255, 255, 60 });
             DrawRing(p, 40, 46, -90, -90 + 360 * a, 48, { 255, 255, 255, 235 });
@@ -355,6 +368,8 @@ private:
     bool blocked_ = false;
     Vector2 filtered_{};
     float dt_ = 0, holdTime_ = 0, holdMax_ = HOLD, mouseTime_ = 0;
+    bool armed_ = true;
+    Vector2 armPos_{};
     bool claimed_ = false, clicked_ = false, handActive_ = false, handSeen_ = false;
     std::string hoverId_;
     Vector2 cursor_{}, handPos_{}, lastMouse_{};

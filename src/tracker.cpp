@@ -1,4 +1,5 @@
 #include "tracker.hpp"
+#include "recorder.hpp"
 #include "camera.hpp"
 #include "pose.hpp"
 #include "phone_skeleton.hpp"
@@ -107,6 +108,7 @@ struct Tracker::Impl {
                 continue;
             }
 
+            if (recorder().active()) recorder().pushCamera(frame.data, frame.cols, frame.rows, frame.step);   // kayit modu
             auto now = std::chrono::steady_clock::now();
             float dt = std::chrono::duration<float>(now - last).count();
             last = now;

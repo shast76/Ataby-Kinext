@@ -8,6 +8,7 @@
 #pragma once
 #include "games.hpp"
 #include "avatar3d.hpp"
+#include "fx.hpp"
 #include <array>
 #include <cstring>
 
@@ -19,7 +20,7 @@ public:
         rolls_.clear(); frame_ = 0; rollInFrame_ = 0; over_ = false;
         for (auto& f : frameRolls_) f[0] = f[1] = f[2] = 0;
         for (int& n : rollCount_) n = 0;
-        msgTime_ = 0; hist_.clear(); chooseTime_[0] = chooseTime_[1] = 0;
+        msgTime_ = 0; prevMsgT_ = 0; fx_.clear(); hist_.clear(); chooseTime_[0] = chooseTime_[1] = 0;
         cur_ = 0; overAll_ = false;
         cards_[0] = cards_[1] = Card{};
         rack(true); setState(hand_ < 0 ? State::ChooseHand : State::Pickup);
@@ -54,6 +55,7 @@ public:
         const float dt = c.dt;
         stateTime_ += dt;
         msgTime_ = (std::max)(0.f, msgTime_ - dt);
+        fx_.update(dt);
         const bool present = c.body.valid;
         avatar_ = c.avatar;
         if (c.hand != 0 && hand_ != (c.hand == 1 ? 0 : 1)) chooseHand(c.hand == 1 ? 0 : 1);   // ayarlarda sabit el
@@ -92,10 +94,7 @@ public:
         if (state_ == State::Result && stateTime_ > 1.5f) nextRoll();
         if (state_ == State::Gag) {   // ara animasyon tum ekrani kaplar; mesaj carpismada belirir
             gagFrame(c, stateTime_, dt);
-            if (msgTime_ > 0) {
-                float a = (std::min)(1.f, msgTime_ * 3.f), pop = 1.f + (std::max)(0.f, msgTime_ - 1.25f) * 1.5f;
-                textCenterShadow(c.fonts.bold, msg_, VW / 2.f, VH * 0.36f, 96 * pop, ColorAlpha(msgColor_, a));
-            }
+            drawMsg(c);
             return GameAction::None;
         }
 
@@ -137,10 +136,7 @@ public:
             DrawRectangleRounded({ VW / 2.f - w / 2, VH - 92.f, w, 56 }, 0.5f, 12, { 0, 0, 0, 150 });
             textCenter(c.fonts.regular, hint, VW / 2.f, VH - 80.f, 30, WHITE);
         }
-        if (msgTime_ > 0) {
-            float a = (std::min)(1.f, msgTime_ * 3.f), pop = 1.f + (std::max)(0.f, msgTime_ - 1.25f) * 1.5f;
-            textCenterShadow(c.fonts.bold, msg_, VW / 2.f, VH * 0.36f, 96 * pop, ColorAlpha(msgColor_, a));
-        }
+        drawMsg(c);
         if (players_ == 2) {
             if (overAll_) {
                 int a = cardTotal(0), b = cardTotal(1);
@@ -462,6 +458,33 @@ private:
         return s;
     }
     void say(const std::string& m, Color col) { msg_ = m; msgColor_ = col; msgTime_ = 1.6f; }
+
+    // Buyuk mesaj + kutlama: STRIKE'ta konfeti patlamasi, flas ve donen isik huzmeleri; SPARE'de mavi konfeti
+    void drawMsg(GameContext& c) {
+        const bool strike = msg_ == "STRIKE!", spare = msg_ == "SPARE!";
+        if (msgTime_ > 0 && prevMsgT_ <= 0) {   // mesaj yeni belirdi
+            if (strike) {
+                fx_.flash(WHITE, 0.55f, 0.3f);
+                fx_.confettiBurst({ VW * 0.2f, VH + 10.f }, 70);
+                fx_.confettiBurst({ VW * 0.8f, VH + 10.f }, 70);
+                fx_.confetti(90);
+                fx_.ring({ VW / 2.f, VH * 0.36f + 48 }, { 255, 210, 60, 255 }, 360.f, 0.5f);
+            } else if (spare) {
+                static const Color blue[] = { { 110, 220, 255, 255 }, { 60, 150, 255, 255 }, { 255, 255, 255, 255 } };
+                fx_.confetti(80, blue, 3);
+                fx_.ring({ VW / 2.f, VH * 0.36f + 48 }, { 110, 220, 255, 255 }, 300.f, 0.45f);
+            }
+        }
+        prevMsgT_ = msgTime_;
+        if (msgTime_ > 0) {
+            float a = (std::min)(1.f, msgTime_ * 3.f), pop = 1.f + (std::max)(0.f, msgTime_ - 1.25f) * 1.5f;
+            if (strike || spare) fx::rays({ VW / 2.f, VH * 0.36f + 48 }, c.time, msgColor_, a);
+            textCenterShadow(c.fonts.bold, msg_, VW / 2.f, VH * 0.36f, 96 * pop, ColorAlpha(msgColor_, a));
+        }
+        fx_.draw(c.fonts);
+    }
+    fx::Layer fx_;
+    float prevMsgT_ = 0;
 
     // --- kamera: atista topu takip eder ---
     // --- Komik ara animasyon: "Yaya gecidi" ---

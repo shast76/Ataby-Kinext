@@ -1,6 +1,7 @@
 // Kinext 1.0 Dashboard - oyun altyapisi, oyun katalogu (magaza) ve koddan cizilen kapaklar
 #pragma once
 #include "avatar.hpp"
+#include "fx.hpp"
 #include <map>
 #include <random>
 #include <string>
@@ -181,9 +182,28 @@ inline void loadingScreen(GameContext& c, float progress, const std::string& tit
 }
 
 inline GameAction resultScreen(GameContext& c, const std::string& title, int score, int best) {
-    DrawRectangle(0, 0, VW, VH, { 0, 0, 0, 170 });
-    textCenterShadow(c.fonts.light, title, VW / 2.f, VH * 0.2f, 72, WHITE);
-    textCenterShadow(c.fonts.bold, std::to_string(score), VW / 2.f, VH * 0.34f, 96, { 255, 215, 80, 255 });
+    // Ekran yeni acildiysa (onceki karede cagrilmadiysa) giris animasyonu basla; rekorsa konfeti
+    static fx::Layer fx;
+    static float lastCall = -10.f, openT = 0, shown = 0, landT = 0;
+    const bool record = score >= best && score > 0;
+    if (c.time - lastCall > 0.3f) {
+        fx.clear(); openT = 0; shown = 0; landT = 0;
+        if (record) { fx.confettiBurst({ VW * 0.15f, VH + 10.f }, 60); fx.confettiBurst({ VW * 0.85f, VH + 10.f }, 60); fx.confetti(120); }
+    }
+    lastCall = c.time;
+    openT += c.dt;
+    fx.update(c.dt);
+    // puan 0'dan yukari sayarak gelir
+    shown = (std::min)(static_cast<float>(score), shown + (std::max)(1.f, score * 1.4f) * c.dt);
+    const float in = std::clamp(openT / 0.35f, 0.f, 1.f), ease = 1.f - (1.f - in) * (1.f - in);
+    DrawRectangle(0, 0, VW, VH, { 0, 0, 0, static_cast<unsigned char>(170 * ease) });
+    if (record) fx::rays({ VW / 2.f, VH * 0.34f + 48 }, c.time, { 255, 215, 80, 255 }, ease * 0.8f, 420.f);
+    textCenterShadow(c.fonts.light, title, VW / 2.f, VH * 0.2f - (1.f - ease) * 40.f, 72, ColorAlpha(WHITE, ease));
+    const bool counting = static_cast<int>(shown) < score;
+    landT = counting ? 0.f : landT + c.dt;
+    float land = 1.f + (counting ? 0.f : (std::max)(0.f, 0.2f - landT) * 1.5f);   // sayma bitince kucuk bir zipla
+    textCenterShadow(c.fonts.bold, std::to_string(static_cast<int>(shown)), VW / 2.f, VH * 0.34f + (96 - 96 * land) / 2, 96 * land, { 255, 215, 80, 255 });
+    fx.draw(c.fonts);
     textCenter(c.fonts.regular, score >= best && score > 0 ? T("Yeni rekor!", "New record!") : T("En iyi: ", "Best: ") + std::to_string(best),
                VW / 2.f, VH * 0.52f, 28, { 220, 220, 230, 255 });
     if (gameButton(c, "res_again", { VW / 2.f - 290, VH * 0.64f, 270, 84 }, T("Tekrar", "Again"), c.accent)) return GameAction::Restart;
